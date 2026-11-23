@@ -277,3 +277,16 @@ export async function marquerNotification(
   const { error } = await requete;
   return !error;
 }
+
+/** Passe en traité les alertes d'une tâche terminée, sans attendre un clic. */
+export async function marquerNotificationsDuLien(lien: string): Promise<void> {
+  const cible = lien.trim();
+  if (!cible.startsWith("/")) return;
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("notifications")
+    .update({ traite: true })
+    .eq("lien", cible)
+    .eq("traite", false);
+  if (error) console.error("[notif] traité auto:", error.message);
+}

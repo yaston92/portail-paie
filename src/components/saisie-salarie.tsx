@@ -15,6 +15,8 @@ interface Props {
   mois: string;
   heuresParJour: number;
   campagneId: string;
+  /** Salarié suivant dans la liste du mois. Vide pour le dernier. */
+  suivantId?: string | null;
   disabled?: boolean;
 }
 
@@ -28,6 +30,7 @@ export function SaisieSalarie({
   mois,
   heuresParJour,
   campagneId,
+  suivantId = null,
   disabled = false,
 }: Props) {
   const router = useRouter();
@@ -83,12 +86,13 @@ export function SaisieSalarie({
       return;
     }
     setEtat("ok");
-    setMessage("Enregistré : saisie OK");
-    toastSuccess("Enregistré : saisie OK");
-    router.refresh();
-    setTimeout(() => {
-      router.push(`/client/variables/${campagneId}`);
-    }, 700);
+    setMessage(suivantId ? "Enregistré. Passage au salarié suivant." : "Enregistré : saisie OK");
+    toastSuccess(suivantId ? "Enregistré. Salarié suivant." : "Enregistré : saisie OK");
+    router.push(
+      suivantId
+        ? `/client/variables/${campagneId}/salarie/${suivantId}`
+        : `/client/variables/${campagneId}`
+    );
   }
 
   const choix: { valeur: SaisieMode; titre: string; description: string }[] = [
@@ -178,17 +182,24 @@ export function SaisieSalarie({
               </div>
             </div>
           </div>
-          <div>
-            <Label>Absences et congés du mois</Label>
-            <CalendrierAbsences
-              saisieId={saisie.id}
-              dossierId={saisie.dossier_id}
-              mois={mois}
-              heuresParJour={heuresParJour}
-              absencesInitiales={absences}
-              disabled={disabled}
-            />
-          </div>
+        </div>
+      )}
+
+      {(mode === "net" || mode === "variables") && (
+        <div>
+          <Label>
+            {mode === "net"
+              ? "Congés et arrêts déjà posés, et jours à ajouter"
+              : "Absences et congés du mois"}
+          </Label>
+          <CalendrierAbsences
+            saisieId={saisie.id}
+            dossierId={saisie.dossier_id}
+            mois={mois}
+            heuresParJour={heuresParJour}
+            absencesInitiales={absences}
+            disabled={disabled}
+          />
         </div>
       )}
 

@@ -68,10 +68,10 @@ export function ArretsMaladieListe({
             </div>
             {a.justificatif_chemin ? (
               <a
-                href={`/api/arrets-maladie/${a.id}/justificatif`}
+                href={`/voir-piece?kind=arret&id=${a.id}`}
                 className="text-blue-700 hover:underline whitespace-nowrap"
               >
-                Télécharger le justificatif
+                Voir le justificatif
               </a>
             ) : (
               <span className="text-xs text-gray-400">Sans justificatif</span>

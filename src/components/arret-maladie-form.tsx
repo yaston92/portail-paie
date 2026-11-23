@@ -116,7 +116,7 @@ export function ArretMaladieSalarieForm({
               </span>
               {a.justificatif_chemin && (
                 <a
-                  href={`/api/arrets-maladie/${a.id}/justificatif`}
+                  href={`/voir-piece?kind=arret&id=${a.id}`}
                   className="text-blue-700 hover:underline"
                 >
                   Justificatif

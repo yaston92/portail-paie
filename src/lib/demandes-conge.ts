@@ -145,7 +145,7 @@ export async function synchroniserAbsencesDepuisDemande(opts: {
 
     let { data: saisie } = await admin
       .from("saisies_variables")
-      .select("id")
+      .select("id, mode")
       .eq("campagne_id", campagne.id)
       .eq("salarie_id", opts.salarieId)
       .maybeSingle();
@@ -165,7 +165,9 @@ export async function synchroniserAbsencesDepuisDemande(opts: {
         pending.push(...joursMois);
         continue;
       }
-      saisie = created;
+      saisie = { ...created, mode: "variables" };
+    } else if (!saisie.mode) {
+      await admin.from("saisies_variables").update({ mode: "variables" }).eq("id", saisie.id);
     }
 
     await Promise.all(

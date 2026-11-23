@@ -76,6 +76,7 @@ export function DemandeCongeForm({
   }
 
   async function modifier(id: string) {
+    if (!window.confirm("Êtes-vous sûr de vouloir modifier cette demande de congés ?")) return;
     setBusy(true);
     setErreur(null);
     try {
@@ -103,6 +104,7 @@ export function DemandeCongeForm({
   }
 
   async function annuler(id: string) {
+    if (!window.confirm("Êtes-vous sûr de vouloir supprimer cette demande de congés ?")) return;
     setBusy(true);
     setErreur(null);
     try {
@@ -192,13 +194,20 @@ export function DemandeCongeForm({
               {d.statut !== "annulee" && (
                 <div className="flex flex-wrap gap-2">
                   {edition === d.id ? (
-                    <>
+                    <div className="grid gap-3 sm:grid-cols-2 w-full min-w-[16rem]">
                       <DatePickerField label="Du" value={editDebut} onChange={setEditDebut} />
-                      <DatePickerField label="Au" value={editFin} onChange={setEditFin} />
-                      <Button type="button" disabled={busy} onClick={() => void modifier(d.id)}>
-                        Envoyer la modification
-                      </Button>
-                    </>
+                      <DatePickerField
+                        label="Au"
+                        value={editFin}
+                        min={editDebut || undefined}
+                        onChange={setEditFin}
+                      />
+                      <div className="sm:col-span-2">
+                        <Button type="button" disabled={busy} onClick={() => void modifier(d.id)}>
+                          Envoyer la modification
+                        </Button>
+                      </div>
+                    </div>
                   ) : (
                     <Button
                       type="button"

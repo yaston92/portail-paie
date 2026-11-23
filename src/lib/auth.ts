@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { COOKIE_ESPACE, HEADER_ESPACE } from "@/lib/espace";
 import { HEADER_USER_ID } from "@/lib/session-header";
@@ -67,8 +68,7 @@ async function appliquerEspaceClient(profile: Profile): Promise<Profile> {
   if (espace.startsWith("salarie:")) {
     const salarieId = espace.slice("salarie:".length);
     if (!salarieId) return profile;
-    const supabase = await createClient();
-    const { data } = await supabase
+    const { data } = await createAdminClient()
       .from("profil_espaces")
       .select("dossier_id, salarie_id")
       .eq("profile_id", profile.id)
@@ -99,8 +99,7 @@ async function appliquerEspaceClient(profile: Profile): Promise<Profile> {
       dossierId === profile.dossier_client_id ||
       (profile.role === "client" && profile.dossier_id === dossierId);
     if (!autorise) {
-      const supabase = await createClient();
-      const { data } = await supabase
+      const { data } = await createAdminClient()
         .from("profil_espaces")
         .select("dossier_id")
         .eq("profile_id", profile.id)

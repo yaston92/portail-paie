@@ -4,14 +4,17 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button } from "@/components/ui";
 
-/** Suppression du compte (Play Store / RGPD), avec confirmation. */
+/** Suppression du compte, discrète, avec une confirmation explicite. */
 export function SupprimerCompte() {
   const router = useRouter();
-  const [etape, setEtape] = useState<"idle" | "confirme">("idle");
+  const [ouvert, setOuvert] = useState(false);
   const [busy, setBusy] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
 
   async function supprimer() {
+    if (!window.confirm("Êtes-vous sûr de vouloir supprimer votre compte ? Cette action est définitive.")) {
+      return;
+    }
     setErreur(null);
     setBusy(true);
     try {
@@ -31,36 +34,30 @@ export function SupprimerCompte() {
   }
 
   return (
-    <div className="rounded-xl border border-red-200 bg-red-50/60 p-4 space-y-3">
-      <h2 className="font-semibold text-gray-900">Supprimer mon compte</h2>
-      <p className="text-sm text-gray-600">
-        Cette action est définitive : vous ne pourrez plus vous connecter. Les
-        dossiers, salariés et bulletins conservés par le cabinet ou
-        l&apos;employeur ne sont pas effacés (obligations légales de paie).
-      </p>
-      {erreur && <Alert variant="error">{erreur}</Alert>}
-      {etape === "idle" ? (
-        <Button type="button" variant="danger" onClick={() => setEtape("confirme")}>
-          Supprimer mon compte
-        </Button>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="danger"
-            disabled={busy}
-            onClick={() => void supprimer()}
-          >
-            {busy ? "Suppression…" : "Confirmer la suppression"}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => setEtape("idle")}
-          >
-            Annuler
-          </Button>
+    <div className="mt-10 border-t border-gray-100 pt-4">
+      <button
+        type="button"
+        className="text-xs text-gray-400 hover:text-gray-600 hover:underline"
+        onClick={() => setOuvert((v) => !v)}
+      >
+        Supprimer mon compte
+      </button>
+      {ouvert && (
+        <div className="mt-3 max-w-lg space-y-3">
+          <p className="text-sm text-gray-500">
+            Vous ne pourrez plus vous connecter. Les dossiers, salariés et
+            bulletins conservés par le cabinet ou l&apos;employeur restent en
+            place, pour les obligations légales de paie.
+          </p>
+          {erreur && <Alert variant="error">{erreur}</Alert>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="danger" disabled={busy} onClick={() => void supprimer()}>
+              {busy ? "Suppression…" : "Confirmer la suppression"}
+            </Button>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => setOuvert(false)}>
+              Annuler
+            </Button>
+          </div>
         </div>
       )}
     </div>

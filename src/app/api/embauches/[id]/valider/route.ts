@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { chiffrer } from "@/lib/crypto";
 import { journaliser } from "@/lib/audit";
+import { marquerNotificationsDuLien } from "@/lib/notifications-suivi";
 import { destinatairesClient, notifier } from "@/lib/notify";
 import type { Embauche } from "@/lib/types";
 
@@ -117,6 +118,8 @@ export async function POST(
     dossierId: embauche.dossier_id,
     details: { salarie_id: salarie.id },
   });
+
+  await marquerNotificationsDuLien(`/cabinet/embauches/${id}`);
 
   await notifier({
     userIds: await destinatairesClient(embauche.dossier_id),

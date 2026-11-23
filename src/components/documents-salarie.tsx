@@ -157,7 +157,7 @@ function Compartiment({
             <li key={f.id} className="flex items-start justify-between gap-2 text-sm">
               <div className="min-w-0">
                 <a
-                  href={`/api/documents/${f.id}`}
+                  href={`/voir-piece?kind=document&id=${f.id}`}
                   className="text-blue-700 hover:underline break-all"
                 >
                   {f.nom_fichier}

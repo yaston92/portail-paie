@@ -75,10 +75,10 @@ function Tableau({
               <Td className="align-middle whitespace-nowrap">
                 {a.justificatif_chemin ? (
                   <a
-                    href={`/api/arrets-maladie/${a.id}/justificatif`}
+                    href={`/voir-piece?kind=arret&id=${a.id}`}
                     className="text-sm text-blue-700 hover:underline"
                   >
-                    Télécharger
+                    Voir le justificatif
                   </a>
                 ) : peutAgir ? (
                   <ReclamerJustificatifArret arretId={a.id} />

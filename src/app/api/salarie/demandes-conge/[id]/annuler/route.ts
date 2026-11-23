@@ -3,6 +3,7 @@ import { getApiProfile } from "@/lib/auth";
 import { journaliser } from "@/lib/audit";
 import { joursOuvres, retirerAbsencesCp } from "@/lib/demandes-conge";
 import { formatDate } from "@/lib/format";
+import { marquerNotificationsDuLien } from "@/lib/notifications-suivi";
 import { prevenirDemandeConge } from "@/lib/notify";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { DemandeConge } from "@/lib/types";
@@ -52,8 +53,10 @@ export async function POST(
   }
 
   const nom = `${profile.prenom} ${profile.nom}`.trim() || profile.email;
+  await marquerNotificationsDuLien(`/client/conges?demande=${id}`);
   await prevenirDemandeConge({
     dossierId: d.dossier_id,
+    demandeId: id,
     titre: "Congés retirés",
     corps: `${nom} a retiré sa demande de congés du ${formatDate(d.date_debut)} au ${formatDate(d.date_fin)}.`,
   });

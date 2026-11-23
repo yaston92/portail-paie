@@ -2,8 +2,6 @@
 
 import { useState } from "react";
 
-const IMAGES = new Set(["png", "jpg", "jpeg", "gif", "webp", "heic"]);
-
 export interface PieceAAfficher {
   type: string;
   chemin: string | null;
@@ -20,11 +18,7 @@ export function PiecesEmbauche({
 }) {
   const [actif, setActif] = useState<string | null>(null);
   const piece = pieces.find((p) => p.type === actif && p.chemin) ?? null;
-  const ext = piece?.chemin?.includes(".")
-    ? piece.chemin.split(".").pop()!.toLowerCase()
-    : "";
-  const url = piece ? `/api/embauches/${id}/piece/${piece.type}` : "";
-  const image = IMAGES.has(ext);
+  const url = piece ? `/voir-piece?kind=embauche&id=${id}&type=${piece.type}` : "";
 
   return (
     <div className="grid md:grid-cols-2 gap-4 items-start">
@@ -61,28 +55,14 @@ export function PiecesEmbauche({
             Cliquez sur une pièce pour l&apos;afficher ici.
           </p>
         )}
-        {piece && image && (
-          <div className="space-y-2">
-            <p className="text-sm font-medium">{piece.label}</p>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={url}
-              alt={piece.label}
-              className="max-h-[70vh] w-full rounded-lg border border-gray-200 bg-white object-contain"
-            />
-            <a href={`${url}?telecharger=1`} className="text-xs text-blue-700 hover:underline">
-              Télécharger
-            </a>
-          </div>
-        )}
-        {piece && !image && (
+        {piece && (
           <div className="space-y-2">
             <p className="text-sm font-medium">{piece.label}</p>
             <a href={url} className="text-sm text-blue-700 hover:underline">
               Ouvrir le document
             </a>
             <a
-              href={`${url}?telecharger=1`}
+              href={`/api/embauches/${id}/piece/${piece.type}?telecharger=1`}
               className="block text-xs text-blue-700 hover:underline"
             >
               Télécharger

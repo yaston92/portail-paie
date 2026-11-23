@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { salariesAttendus } from "@/lib/campagne";
 import { chargerNotes } from "@/lib/notes";
 import { formatDate, moisLabel } from "@/lib/format";
 import { labelMotifSortie } from "@/lib/sortie";
@@ -45,6 +46,9 @@ export default async function SaisieSalariePage({
   const campagne = campagneData as Campagne;
   const salarie = salarieData as Salarie;
   const verrouillee = campagne.statut !== "ouverte";
+  const attendus = await salariesAttendus(supabase, profile.dossier_id!, campagne.mois);
+  const indexActuel = attendus.findIndex((s) => s.id === salarieId);
+  const suivantId = indexActuel >= 0 ? attendus[indexActuel + 1]?.id ?? null : null;
 
   // Saisie : créée si absente (possible uniquement campagne ouverte)
   let saisie = saisieExistante;
@@ -132,6 +136,7 @@ export default async function SaisieSalariePage({
             mois={campagne.mois}
             heuresParJour={heuresParJour}
             campagneId={id}
+            suivantId={suivantId}
             disabled={verrouillee}
           />
         </CardBody>

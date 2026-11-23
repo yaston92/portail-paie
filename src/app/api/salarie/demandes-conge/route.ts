@@ -104,6 +104,7 @@ export async function POST(request: Request) {
   const nom = `${profile.prenom} ${profile.nom}`.trim() || profile.email;
   await prevenirDemandeConge({
     dossierId: profile.dossier_id,
+    demandeId: created.id,
     titre: "Demande de congés payés",
     corps: `${nom} demande ${jours} jour(s) de congés, du ${formatDate(date_debut)} au ${formatDate(date_fin)}. Merci de donner votre accord.`,
   });

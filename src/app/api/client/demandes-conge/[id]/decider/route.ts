@@ -8,6 +8,7 @@ import {
   synchroniserAbsencesDepuisDemande,
 } from "@/lib/demandes-conge";
 import { formatDate } from "@/lib/format";
+import { marquerNotificationsDuLien } from "@/lib/notifications-suivi";
 import { notifier } from "@/lib/notify";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { DemandeConge } from "@/lib/types";
@@ -95,6 +96,8 @@ export async function POST(
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  await marquerNotificationsDuLien(`/client/conges?demande=${id}`);
 
   await notifier({
     userIds: [d.demandeur_id],

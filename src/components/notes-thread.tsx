@@ -83,7 +83,7 @@ export function NotesThread({
               {n.contenu && <p className="whitespace-pre-wrap">{n.contenu}</p>}
               {n.piece_nom && (
                 <a
-                  href={`/api/notes/${n.id}/piece`}
+                  href={`/voir-piece?kind=note&id=${n.id}`}
                   className="inline-flex items-center gap-1 text-blue-700 hover:underline mt-1"
                 >
                   📎 {n.piece_nom}

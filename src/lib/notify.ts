@@ -129,6 +129,7 @@ export async function destinatairesClientsParDossier(
 /** Seul le client valide une demande de congés. Le cabinet n'est pas prévenu. */
 export async function prevenirDemandeConge(opts: {
   dossierId: string;
+  demandeId?: string;
   titre: string;
   corps: string;
 }) {
@@ -136,7 +137,7 @@ export async function prevenirDemandeConge(opts: {
     userIds: await destinatairesClient(opts.dossierId),
     titre: opts.titre,
     corps: opts.corps,
-    lien: "/client/conges",
+    lien: opts.demandeId ? `/client/conges?demande=${opts.demandeId}` : "/client/conges",
     libelleLien: "Voir la demande",
   });
 }

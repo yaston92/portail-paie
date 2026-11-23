@@ -78,6 +78,14 @@ export async function analyserBulletinDepose(opts: {
       : detecterSegments(textesPages, pourApparier);
 
   if (segments.length > 0) {
+    const { count: dejaAvantInsert } = await admin
+      .from("bulletin_segments")
+      .select("id", { count: "exact", head: true })
+      .eq("upload_id", uploadId);
+    if ((dejaAvantInsert ?? 0) > 0) {
+      await admin.from("bulletin_uploads").update({ nb_pages: nbPages }).eq("id", uploadId);
+      return;
+    }
     const { error } = await admin.from("bulletin_segments").insert(
       segments.map((s) => ({
         upload_id: uploadId,

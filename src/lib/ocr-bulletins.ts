@@ -1,6 +1,6 @@
 import path from "path";
 
-const ECHELLE = 2;
+const ECHELLE = 1.25;
 const PAGES_MAX = 40;
 
 /**

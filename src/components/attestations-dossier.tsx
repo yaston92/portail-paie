@@ -161,7 +161,7 @@ function Zone({
             <li key={f.id} className="flex items-start justify-between gap-3 text-sm">
               <div className="min-w-0">
                 <a
-                  href={`/api/dossiers/${dossierId}/attestations/${f.id}`}
+                  href={`/voir-piece?kind=attestation&id=${f.id}&dossier=${dossierId}`}
                   className="text-blue-700 hover:underline break-all"
                 >
                   {f.nom_fichier}

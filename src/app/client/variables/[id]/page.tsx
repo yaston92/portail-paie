@@ -10,7 +10,6 @@ import {
   QuestionIdentiques,
 } from "@/components/campagne-client-actions";
 import { NotesThread } from "@/components/notes-thread";
-import { SortieSalarieForm } from "@/components/salarie-forms";
 import { labelMotifSortie } from "@/lib/sortie";
 import {
   Alert,
@@ -166,7 +165,6 @@ export default async function ClientCampagnePage({
             {etat.attendus.map((s) => {
               const saisie = etat.saisiesParSalarie.get(s.id);
               const complete = saisieComplete(saisie);
-              const peutSortir = s.statut === "actif" && !s.date_sortie && !verrouillee;
               return (
                 <li key={s.id} className="py-2">
                   <div className="flex items-center justify-between gap-3 px-2 rounded-lg hover:bg-gray-50">
@@ -204,20 +202,6 @@ export default async function ClientCampagnePage({
                       </span>
                     </Link>
                   </div>
-                  {peutSortir && (
-                    <details className="px-2 pb-2">
-                      <summary className="cursor-pointer text-[11px] font-normal text-gray-500">
-                        Sortie
-                      </summary>
-                      <div className="mt-2 max-w-md">
-                        <SortieSalarieForm
-                          salarieId={s.id}
-                          variant="client"
-                          compact
-                        />
-                      </div>
-                    </details>
-                  )}
                 </li>
               );
             })}

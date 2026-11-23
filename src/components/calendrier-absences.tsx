@@ -51,6 +51,7 @@ export function CalendrierAbsences({
     absencesInitiales.map((a) => ({ ...a, jour: normalizeJour(a.jour) }))
   );
   const [natureActive, setNatureActive] = useState<AbsenceNature>("cp");
+  const [demi, setDemi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const supabaseRef = useRef(createClient());
   const supabase = supabaseRef.current;
@@ -124,6 +125,7 @@ export function CalendrierAbsences({
       return;
     }
 
+    const heuresPosees = demi ? Math.round((heures / 2) * 100) / 100 : heures;
     const { data, error } = await supabase
       .from("absences")
       .insert({
@@ -131,7 +133,7 @@ export function CalendrierAbsences({
         dossier_id: dossierId,
         jour,
         nature: natureActive,
-        heures,
+        heures: heuresPosees,
       })
       .select("*")
       .maybeSingle();
@@ -172,12 +174,13 @@ export function CalendrierAbsences({
     const t = new Map<AbsenceNature, { jours: number; heures: number }>();
     for (const a of absences) {
       const cur = t.get(a.nature) ?? { jours: 0, heures: 0 };
-      cur.jours += 1;
+      const part = heures > 0 ? Number(a.heures) / heures : 1;
+      cur.jours += part >= 0.75 ? 1 : 0.5;
       cur.heures += Number(a.heures);
       t.set(a.nature, cur);
     }
     return t;
-  }, [absences]);
+  }, [absences, heures]);
 
   const cellules: (number | null)[] = [
     ...Array<null>(premierJourSemaine).fill(null),
@@ -203,8 +206,19 @@ export function CalendrierAbsences({
               {NATURE_LABELS[n]}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setDemi((v) => !v)}
+            className={`rounded-full px-3 py-1 text-xs font-medium border ${
+              demi ? "border-gray-800 bg-gray-800 text-white" : "border-gray-300 bg-white text-gray-700"
+            }`}
+          >
+            Demi-journée
+          </button>
           <span className="text-xs text-gray-500 self-center">
-            Choisissez une nature puis cliquez les jours concernés.
+            {demi
+              ? "Le prochain jour cliqué compte pour une demi-journée."
+              : "Choisissez une nature puis cliquez les jours concernés."}
           </span>
         </div>
       )}
@@ -223,6 +237,7 @@ export function CalendrierAbsences({
           if (j === null) return <div key={`v-${idx}`} />;
           const absence = absencesParJour.get(jourIso(j));
           const weekend = idx % 7 >= 5;
+          const estDemi = absence ? Number(absence.heures) < heures * 0.75 : false;
           return (
             <button
               key={j}
@@ -238,7 +253,7 @@ export function CalendrierAbsences({
               } ${disabled ? "cursor-default" : "cursor-pointer"}`}
               title={absence ? NATURE_LABELS[absence.nature] : undefined}
             >
-              {j}
+              {estDemi ? `${j}½` : j}
             </button>
           );
         })}
@@ -251,7 +266,7 @@ export function CalendrierAbsences({
             {[...totaux.entries()].map(([nature, t]) => (
               <li key={nature} className="flex items-center gap-2">
                 <span className={`w-2.5 h-2.5 rounded-full ${NATURE_COLORS[nature]}`} />
-                {NATURE_LABELS[nature]} : {t.jours} jour(s) :{" "}
+                {NATURE_LABELS[nature]} : {t.jours.toLocaleString("fr-FR")} jour(s) :{" "}
                 {t.heures.toLocaleString("fr-FR")} h
               </li>
             ))}

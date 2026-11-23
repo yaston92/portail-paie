@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { requireRole } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { DocumentsSalarie } from "@/components/documents-salarie";
 import { formatDate, moisLabel } from "@/lib/format";
 import { Alert, Card, CardBody, PageHeader } from "@/components/ui";
 import { SoldeCpTableau } from "@/components/solde-cp-tableau";
 import { DemandeCongeForm } from "@/components/demande-conge-form";
 import { ArretMaladieSalarieForm } from "@/components/arret-maladie-form";
-import type { ArretMaladie, Bulletin, DemandeConge, Salarie, SoldeCp } from "@/lib/types";
+import type { ArretMaladie, Bulletin, DemandeConge, Salarie, SalarieDocument, SoldeCp } from "@/lib/types";
 
 export default async function SalarieAccueilPage() {
   const profile = await requireRole(["salarie"]);
@@ -45,6 +47,15 @@ export default async function SalarieAccueilPage() {
         .maybeSingle(),
     ]);
 
+  const { data: documentsRaw } = profile.salarie_id
+    ? await createAdminClient()
+        .from("salarie_documents")
+        .select("id, salarie_id, dossier_id, type_document, nom_fichier, chemin, sensible, created_at")
+        .eq("salarie_id", profile.salarie_id)
+        .order("created_at", { ascending: false })
+    : { data: [] };
+  const documents = (documentsRaw ?? []) as SalarieDocument[];
+
   const s = salarie as Salarie | null;
   const bulletin = dernierBulletin as Bulletin | null;
   const demandes = (demandesRaw ?? []) as DemandeConge[];
@@ -74,6 +85,18 @@ export default async function SalarieAccueilPage() {
           </div>
         </CardBody>
       </Card>
+
+      {profile.salarie_id && (
+        <Card>
+          <CardBody>
+            <DocumentsSalarie
+              salarieId={profile.salarie_id}
+              documents={documents}
+              peutDeposer={false}
+            />
+          </CardBody>
+        </Card>
+      )}
 
       <Card>
         <CardBody>
