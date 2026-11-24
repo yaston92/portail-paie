@@ -269,6 +269,7 @@ export function ImportExcelForm({ dossierId }: { dossierId: string }) {
   const router = useRouter();
   const [resultat, setResultat] = useState<{
     importes: number;
+    soldes?: number;
     erreurs: string[];
   } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -295,8 +296,8 @@ export function ImportExcelForm({ dossierId }: { dossierId: string }) {
     setResultat(json);
     toastSuccess(
       `${json.importes} salarié(s) importé(s)${
-        json.erreurs?.length ? ` : ${json.erreurs.length} erreur(s)` : ""
-      }`
+        json.soldes ? `, ${json.soldes} solde(s) de CP` : ""
+      }${json.erreurs?.length ? ` : ${json.erreurs.length} erreur(s)` : ""}`
     );
     router.refresh();
   }
@@ -306,13 +307,16 @@ export function ImportExcelForm({ dossierId }: { dossierId: string }) {
       <p className="text-xs text-gray-500">
         Format .xlsx, ligne 1 = en-têtes. Colonnes reconnues : Matricule, Nom,
         Prénom, Email, NIR (ou N° SS, numéro de sécurité sociale), Date
-        d&apos;entrée (AAAA-MM-JJ), Contrat (CDI, CDD ou apprentissage), Durée hebdo, Poste.
-        Le numéro de sécurité sociale peut contenir des espaces.
+        d&apos;entrée (AAAA-MM-JJ), Contrat (CDI, CDD ou apprentissage), Durée hebdo, Poste,
+        CP N acquis, CP N pris, CP N solde, CP N-1 acquis, CP N-1 pris, CP N-1 solde.
+        Si le solde est vide, il est calculé : acquis moins pris. Le numéro de
+        sécurité sociale peut contenir des espaces.
       </p>
       {erreur && <Alert variant="error">{erreur}</Alert>}
       {resultat && (
         <Alert variant={resultat.erreurs.length > 0 ? "warning" : "success"}>
-          {resultat.importes} salarié(s) importé(s).
+          {resultat.importes} salarié(s) importé(s)
+          {resultat.soldes ? `, ${resultat.soldes} solde(s) de CP enregistré(s)` : ""}.
           {resultat.erreurs.length > 0 && (
             <ul className="list-disc ml-5 mt-1">
               {resultat.erreurs.map((e, i) => (

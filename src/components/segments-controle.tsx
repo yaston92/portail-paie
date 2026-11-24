@@ -219,21 +219,35 @@ export function SegmentsControle({
   async function publier() {
     setErreur(null);
     setPublication(true);
-    const res = await fetch(`/api/bulletins/uploads/${uploadId}/publier`, {
-      method: "POST",
-    });
-    const json = await res.json();
-    setPublication(false);
-    if (!res.ok) {
-      const msg = json.error ?? "Échec de la publication.";
+    try {
+      const res = await fetch(`/api/bulletins/uploads/${uploadId}/publier`, {
+        method: "POST",
+      });
+      const json = (await res.json().catch(() => null)) as {
+        error?: string;
+        publies?: number;
+      } | null;
+      if (!res.ok || !json) {
+        const msg =
+          json?.error ??
+          "La publication n'a pas répondu. Actualisez la page : les bulletins sont peut-être déjà chez l'employeur.";
+        setErreur(msg);
+        toastError(msg);
+        router.refresh();
+        return;
+      }
+      const ok = `${json.publies} bulletin(s) envoyé(s) à l'employeur. Les salariés les recevront après sa validation.`;
+      setMessage(ok);
+      toastSuccess(ok);
+      router.refresh();
+    } catch {
+      const msg =
+        "La publication n'a pas répondu. Actualisez la page : les bulletins sont peut-être déjà chez l'employeur.";
       setErreur(msg);
       toastError(msg);
-      return;
+    } finally {
+      setPublication(false);
     }
-    const ok = `${json.publies} bulletin(s) envoyé(s) à l'employeur. Les salariés les recevront après sa validation.`;
-    setMessage(ok);
-    toastSuccess(ok);
-    router.refresh();
   }
 
   const { manquantes, doubles } = couverture(segments, nbPages);
@@ -435,25 +449,31 @@ export function SegmentsControle({
                       step="0.01"
                       defaultValue={seg[champ] ?? ""}
                       onBlur={(e) => {
-                        const val =
+                        const brut =
                           e.target.value === "" ? null : parseFloat(e.target.value);
+                        const val = brut == null || Number.isNaN(brut) ? null : brut;
                         const patch: Partial<BulletinSegment> = { [champ]: val };
-                        // Recalcule totaux acquis/pris si détail saisi
                         if (champ !== "cp_restant") {
                           const next = { ...seg, ...patch };
                           const aN1 = next.cp_acquis_n1;
                           const aN = next.cp_acquis_n;
                           const pN1 = next.cp_pris_n1;
                           const pN = next.cp_pris_n;
-                          if (aN1 != null && aN != null) {
-                            patch.cp_acquis = Math.round((aN1 + aN) * 100) / 100;
-                          }
-                          if (pN1 != null && pN != null) {
-                            patch.cp_pris = Math.round((pN1 + pN) * 100) / 100;
+                          if (aN1 != null || aN != null || pN1 != null || pN != null) {
+                            const acquis = Math.round(((aN1 ?? 0) + (aN ?? 0)) * 100) / 100;
+                            const pris = Math.round(((pN1 ?? 0) + (pN ?? 0)) * 100) / 100;
+                            patch.cp_acquis = acquis;
+                            patch.cp_pris = pris;
+                            patch.cp_restant = Math.round((acquis - pris) * 100) / 100;
                           }
                         }
                         majSegment(seg.id, patch);
                       }}
+                      key={
+                        champ === "cp_restant"
+                          ? `${seg.id}-solde-${seg.cp_restant ?? ""}`
+                          : `${seg.id}-${champ}`
+                      }
                       className="w-16 rounded border border-gray-300 px-1 py-1 text-sm"
                     />
                   )}

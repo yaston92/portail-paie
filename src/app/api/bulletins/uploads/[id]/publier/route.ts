@@ -5,8 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { journaliser } from "@/lib/audit";
 import { destinatairesClient, notifier } from "@/lib/notify";
+import { PDFDocument } from "pdf-lib";
 import { telechargerFichier, uploaderFichier } from "@/lib/storage";
-import { extrairePages, extraireSoldeCp, extraireTextesPages } from "@/lib/pdf-bulletins";
 import { moisLabel, nomFichierBulletin } from "@/lib/format";
 import type { BulletinSegment, BulletinUpload, Salarie } from "@/lib/types";
 
@@ -87,6 +87,28 @@ export async function POST(
   );
 
   const source = await telechargerFichier("bulletins", upload.chemin);
+  let sourceDoc: PDFDocument;
+  try {
+    sourceDoc = await PDFDocument.load(source, { ignoreEncryption: true });
+  } catch {
+    return NextResponse.json(
+      { error: "Le PDF du dépôt n'a pas pu être ouvert." },
+      { status: 400 }
+    );
+  }
+  const pdfParSegment = new Map<string, Uint8Array>();
+  try {
+    for (const segment of segments) {
+      pdfParSegment.set(
+        segment.id,
+        await pagesDuBulletin(sourceDoc, segment.page_debut, segment.page_fin)
+      );
+    }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Découpage du PDF impossible.";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+
   let envoiDiffere = true;
   const salariesNotifiables: {
     userId: string;
@@ -98,7 +120,8 @@ export async function POST(
     const salarie = salarieParId.get(segment.salarie_id!);
     if (!salarie) return;
 
-    const pdf = await extrairePages(source, segment.page_debut, segment.page_fin);
+    const pdf = pdfParSegment.get(segment.id);
+    if (!pdf) return;
     const nomFichier = nomFichierBulletin(
       dossier?.sigle ?? "",
       salarie.nom,
@@ -137,28 +160,22 @@ export async function POST(
     }
     if (erreurLigne) throw new Error(erreurLigne.message);
 
-    // Solde CP : valeurs contrôlées sur le segment, sinon ré-extraction sur le PDF découpé
-    let cpAcquis = segment.cp_acquis;
-    let cpPris = segment.cp_pris;
-    let cpRestant = segment.cp_restant;
-    let cpAcquisN1 = segment.cp_acquis_n1 ?? null;
-    let cpAcquisN = segment.cp_acquis_n ?? null;
-    let cpPrisN1 = segment.cp_pris_n1 ?? null;
-    let cpPrisN = segment.cp_pris_n ?? null;
-    if (cpAcquis === null && cpPris === null && cpRestant === null) {
-      try {
-        const textes = await extraireTextesPages(Buffer.from(pdf));
-        const cp = extraireSoldeCp(textes.join("\n"));
-        cpAcquis = cp.acquis;
-        cpPris = cp.pris;
-        cpRestant = cp.restant;
-        cpAcquisN1 = cp.acquis_n1;
-        cpAcquisN = cp.acquis_n;
-        cpPrisN1 = cp.pris_n1;
-        cpPrisN = cp.pris_n;
-      } catch (e) {
-        console.error("[publier] extraction CP:", e);
-      }
+    // Soldes saisis à l'écran. On ne relit pas le PDF : sur un fichier sans texte, ça bloque la publication.
+    const cpAcquisN1 = nombre(segment.cp_acquis_n1);
+    const cpAcquisN = nombre(segment.cp_acquis_n);
+    const cpPrisN1 = nombre(segment.cp_pris_n1);
+    const cpPrisN = nombre(segment.cp_pris_n);
+    let cpAcquis = nombre(segment.cp_acquis);
+    let cpPris = nombre(segment.cp_pris);
+    let cpRestant = nombre(segment.cp_restant);
+    if (cpAcquis === null && (cpAcquisN1 !== null || cpAcquisN !== null)) {
+      cpAcquis = arrondi((cpAcquisN1 ?? 0) + (cpAcquisN ?? 0));
+    }
+    if (cpPris === null && (cpPrisN1 !== null || cpPrisN !== null)) {
+      cpPris = arrondi((cpPrisN1 ?? 0) + (cpPrisN ?? 0));
+    }
+    if (cpRestant === null && (cpAcquis !== null || cpPris !== null)) {
+      cpRestant = arrondi((cpAcquis ?? 0) - (cpPris ?? 0));
     }
 
     const aDesCp =
@@ -204,9 +221,14 @@ export async function POST(
     }
   }
 
-  const lot = 4;
-  for (let i = 0; i < segments.length; i += lot) {
-    await Promise.all(segments.slice(i, i + lot).map((segment) => publierSegment(segment)));
+  try {
+    const lot = 4;
+    for (let i = 0; i < segments.length; i += lot) {
+      await Promise.all(segments.slice(i, i + lot).map((segment) => publierSegment(segment)));
+    }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Publication impossible.";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 
   await admin
@@ -236,27 +258,59 @@ export async function POST(
   });
 
   const libelleMois = moisLabel(upload.mois);
-  await notifier({
-    userIds: await destinatairesClient(upload.dossier_id),
-    titre: `Les bulletins de paie de ${libelleMois} sont arrivés`,
-    corps: envoiDiffere
-      ? `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). Ouvrez-les, puis validez pour les envoyer aux salariés.`
-      : `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). Ouvrez votre espace pour les consulter.`,
-    lien: "/client/bulletins",
-    libelleLien: "Voir les bulletins",
-  });
-  for (const salarie of salariesNotifiables) {
-    const corps = salarie.prenom
-      ? `Bonjour ${salarie.prenom}, votre bulletin de paie de ${libelleMois} est arrivé. Ouvrez-le pour le consulter à l'écran. Vous pouvez aussi l'enregistrer si vous voulez le garder.`
-      : `Votre bulletin de paie de ${libelleMois} est arrivé. Ouvrez-le pour le consulter à l'écran. Vous pouvez aussi l'enregistrer si vous voulez le garder.`;
-    await notifier({
-      userIds: [salarie.userId],
-      titre: `Votre bulletin de paie de ${libelleMois} est arrivé`,
-      corps,
-      lien: `/voir-bulletin/${salarie.bulletinId}`,
-      libelleLien: "Voir mon bulletin",
-    });
-  }
+  const clientIds = await destinatairesClient(upload.dossier_id);
+  await Promise.all([
+    notifier({
+      userIds: clientIds,
+      titre: `Les bulletins de paie de ${libelleMois} sont arrivés`,
+      corps: envoiDiffere
+        ? `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). Ouvrez-les, puis validez pour les envoyer aux salariés.`
+        : `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). Ouvrez votre espace pour les consulter.`,
+      lien: "/client/bulletins",
+      libelleLien: "Voir les bulletins",
+    }),
+    ...salariesNotifiables.map((salarie) => {
+      const corps = salarie.prenom
+        ? `Bonjour ${salarie.prenom}, votre bulletin de paie de ${libelleMois} est arrivé. Ouvrez-le pour le consulter à l'écran. Vous pouvez aussi l'enregistrer si vous voulez le garder.`
+        : `Votre bulletin de paie de ${libelleMois} est arrivé. Ouvrez-le pour le consulter à l'écran. Vous pouvez aussi l'enregistrer si vous voulez le garder.`;
+      return notifier({
+        userIds: [salarie.userId],
+        titre: `Votre bulletin de paie de ${libelleMois} est arrivé`,
+        corps,
+        lien: `/voir-bulletin/${salarie.bulletinId}`,
+        libelleLien: "Voir mon bulletin",
+      });
+    }),
+  ]);
 
   return NextResponse.json({ ok: true, publies: segments.length });
+}
+
+function nombre(valeur: number | null | undefined): number | null {
+  if (valeur == null || Number.isNaN(Number(valeur))) return null;
+  return Number(valeur);
+}
+
+function arrondi(valeur: number): number {
+  return Math.round(valeur * 100) / 100;
+}
+
+/** Découpe les pages dans le PDF déjà ouvert, sans le relire une fois par salarié. */
+async function pagesDuBulletin(
+  source: PDFDocument,
+  pageDebut: number,
+  pageFin: number
+): Promise<Uint8Array> {
+  const cible = await PDFDocument.create();
+  const indices: number[] = [];
+  const total = source.getPageCount();
+  for (let i = pageDebut - 1; i < pageFin && i < total; i++) {
+    if (i >= 0) indices.push(i);
+  }
+  if (indices.length === 0) {
+    throw new Error("Pages du bulletin introuvables dans le PDF.");
+  }
+  const pages = await cible.copyPages(source, indices);
+  pages.forEach((page) => cible.addPage(page));
+  return cible.save();
 }

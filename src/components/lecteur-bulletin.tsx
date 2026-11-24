@@ -2,12 +2,20 @@
 
 import { useEffect, useState } from "react";
 
-/** Affiche le PDF dans la page. Le téléchargement reste un choix à part. */
+/** Affiche le PDF dans la page. Sur téléphone, le navigateur ouvre le PDF lui-même. */
 export function LecteurBulletin({ id }: { id: string }) {
   const [src, setSrc] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [direct, setDirect] = useState(false);
+  const lien = `/api/bulletins/${id}/telecharger?inline=1`;
 
   useEffect(() => {
+    const tactile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+    if (tactile) {
+      setDirect(true);
+      window.location.assign(lien);
+      return;
+    }
     let url: string | null = null;
     let ignore = false;
     void (async () => {
@@ -28,7 +36,18 @@ export function LecteurBulletin({ id }: { id: string }) {
       ignore = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id]);
+  }, [id, lien]);
+
+  if (direct) {
+    return (
+      <p className="text-sm text-gray-600">
+        Ouverture du bulletin…{" "}
+        <a href={lien} className="text-blue-700 underline">
+          Afficher le PDF
+        </a>
+      </p>
+    );
+  }
 
   if (erreur) {
     return <p className="text-sm text-red-700">{erreur}</p>;

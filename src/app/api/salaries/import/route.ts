@@ -14,6 +14,7 @@ export const runtime = "nodejs";
  * Import Excel d'initialisation des salariés d'un dossier.
  * Colonnes attendues (ligne 1 = en-têtes) :
  * Matricule | Nom | Prénom | Email | NIR | Date d'entrée | Contrat (CDI/CDD/apprentissage) | Durée hebdo | Poste
+ * CP N acquis | CP N pris | CP N solde | CP N-1 acquis | CP N-1 pris | CP N-1 solde
  */
 export async function POST(request: Request) {
   const profile = await getApiProfile(["admin_cabinet", "collaborateur"]);
@@ -53,6 +54,7 @@ export async function POST(request: Request) {
 
   const admin = createAdminClient();
   let importes = 0;
+  let soldes = 0;
   const erreurs: string[] = [];
 
   function valeurTexte(val: ExcelJS.CellValue): string {
@@ -97,7 +99,7 @@ export async function POST(request: Request) {
 
   const entetes = feuille.getRow(1);
   const titres: string[] = [];
-  for (let c = 1; c <= Math.max(entetes.cellCount, 12); c++) {
+  for (let c = 1; c <= Math.max(entetes.cellCount, 20); c++) {
     titres.push(normEntete(celluleTexte(entetes, c)));
   }
 
@@ -142,6 +144,52 @@ export async function POST(request: Request) {
         poste: trouverColonne(["poste", "emploi", "fonction"], 9),
       }
     : { matricule: 1, nom: 2, prenom: 3, email: 4, nir: 5, date: 6, contrat: 7, duree: 8, poste: 9 };
+
+  function colonneExacte(alias: string[]): number | null {
+    for (let i = 0; i < titres.length; i++) {
+      const h = titres[i];
+      if (h && alias.includes(h)) return i + 1;
+    }
+    return null;
+  }
+
+  const colCp = {
+    acquisN: colonneExacte(["cp n acquis", "cp acquis n", "acquis n", "conges n acquis"]),
+    prisN: colonneExacte(["cp n pris", "cp pris n", "pris n", "conges n pris"]),
+    soldeN: colonneExacte(["cp n solde", "cp solde n", "solde n", "conges n solde"]),
+    acquisN1: colonneExacte([
+      "cp n 1 acquis",
+      "cp n1 acquis",
+      "cp acquis n 1",
+      "cp acquis n1",
+      "acquis n 1",
+      "acquis n1",
+    ]),
+    prisN1: colonneExacte([
+      "cp n 1 pris",
+      "cp n1 pris",
+      "cp pris n 1",
+      "cp pris n1",
+      "pris n 1",
+      "pris n1",
+    ]),
+    soldeN1: colonneExacte([
+      "cp n 1 solde",
+      "cp n1 solde",
+      "cp solde n 1",
+      "cp solde n1",
+      "solde n 1",
+      "solde n1",
+    ]),
+  };
+
+  function lireNombre(row: ExcelJS.Row, index: number | null): number | null {
+    if (!index) return null;
+    const brut = celluleTexte(row, index).replace(/\s/g, "").replace(",", ".");
+    if (!brut) return null;
+    const n = Number(brut);
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+  }
 
   for (let i = 2; i <= feuille.rowCount; i++) {
     const row = feuille.getRow(i);
@@ -200,6 +248,12 @@ export async function POST(request: Request) {
         erreurs.push(`Ligne ${i} (${nom} ${prenom}) : numéro de sécurité sociale non enregistré.`);
       }
     }
+    const soldeErreur = await enregistrerSoldes(admin, dossierId, salarie.id, row, colCp, lireNombre);
+    if (soldeErreur) {
+      erreurs.push(`Ligne ${i} (${nom} ${prenom}) : ${soldeErreur}`);
+    } else if (aDesCp(row, colCp, lireNombre)) {
+      soldes++;
+    }
     importes++;
   }
 
@@ -209,8 +263,83 @@ export async function POST(request: Request) {
     cibleType: "dossier",
     cibleId: dossierId,
     dossierId,
-    details: { importes, erreurs: erreurs.length },
+    details: { importes, soldes, erreurs: erreurs.length },
   });
 
-  return NextResponse.json({ ok: true, importes, erreurs });
+  return NextResponse.json({ ok: true, importes, soldes, erreurs });
+}
+
+function aDesCp(
+  row: ExcelJS.Row,
+  colCp: Record<string, number | null>,
+  lireNombre: (row: ExcelJS.Row, index: number | null) => number | null
+): boolean {
+  return Object.values(colCp).some((index) => lireNombre(row, index) != null);
+}
+
+async function enregistrerSoldes(
+  admin: ReturnType<typeof createAdminClient>,
+  dossierId: string,
+  salarieId: string,
+  row: ExcelJS.Row,
+  colCp: {
+    acquisN: number | null;
+    prisN: number | null;
+    soldeN: number | null;
+    acquisN1: number | null;
+    prisN1: number | null;
+    soldeN1: number | null;
+  },
+  lireNombre: (row: ExcelJS.Row, index: number | null) => number | null
+): Promise<string | null> {
+  const acquisN = lireNombre(row, colCp.acquisN);
+  const prisN = lireNombre(row, colCp.prisN);
+  const soldeN = lireNombre(row, colCp.soldeN);
+  const acquisN1 = lireNombre(row, colCp.acquisN1);
+  const prisN1 = lireNombre(row, colCp.prisN1);
+  const soldeN1 = lireNombre(row, colCp.soldeN1);
+  const rien =
+    acquisN == null &&
+    prisN == null &&
+    soldeN == null &&
+    acquisN1 == null &&
+    prisN1 == null &&
+    soldeN1 == null;
+  if (rien) return null;
+
+  const soldeCalcule = (acquis: number | null, pris: number | null, solde: number | null) => {
+    if (solde != null) return solde;
+    if (acquis == null && pris == null) return null;
+    return Math.round(((acquis ?? 0) - (pris ?? 0)) * 100) / 100;
+  };
+  const restantN = soldeCalcule(acquisN, prisN, soldeN);
+  const restantN1 = soldeCalcule(acquisN1, prisN1, soldeN1);
+  const acquis =
+    acquisN == null && acquisN1 == null ? null : Math.round(((acquisN ?? 0) + (acquisN1 ?? 0)) * 100) / 100;
+  const pris =
+    prisN == null && prisN1 == null ? null : Math.round(((prisN ?? 0) + (prisN1 ?? 0)) * 100) / 100;
+  const restant =
+    restantN == null && restantN1 == null
+      ? acquis != null || pris != null
+        ? Math.round(((acquis ?? 0) - (pris ?? 0)) * 100) / 100
+        : null
+      : Math.round(((restantN ?? 0) + (restantN1 ?? 0)) * 100) / 100;
+
+  const { error } = await admin.from("soldes_cp").upsert(
+    {
+      salarie_id: salarieId,
+      dossier_id: dossierId,
+      acquis,
+      pris,
+      restant,
+      acquis_n: acquisN,
+      pris_n: prisN,
+      acquis_n1: acquisN1,
+      pris_n1: prisN1,
+      source: "manuel",
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "salarie_id" }
+  );
+  return error ? "soldes de CP non enregistrés." : null;
 }
