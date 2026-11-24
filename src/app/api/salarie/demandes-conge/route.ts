@@ -70,14 +70,8 @@ export async function POST(request: Request) {
     .maybeSingle();
 
   const restantBulletin = solde?.restant == null ? null : Number(solde.restant);
-  if (restantBulletin != null && jours > restantBulletin + 0.001) {
-    return NextResponse.json(
-      {
-        error: `Le bulletin indique ${restantBulletin.toLocaleString("fr-FR")} jour(s) restant(s). Cette demande en compte ${jours}.`,
-      },
-      { status: 400 }
-    );
-  }
+  const soldeInsuffisant =
+    restantBulletin != null && jours > restantBulletin + 0.001;
 
   const { data: created, error } = await admin
     .from("demandes_conge")
@@ -102,11 +96,16 @@ export async function POST(request: Request) {
   }
 
   const nom = `${profile.prenom} ${profile.nom}`.trim() || profile.email;
+  const alerteSolde = soldeInsuffisant
+    ? ` Attention : le bulletin indique ${restantBulletin!.toLocaleString("fr-FR")} jour(s) restant(s), cette demande en compte ${jours}.`
+    : "";
   await prevenirDemandeConge({
     dossierId: profile.dossier_id,
     demandeId: created.id,
-    titre: "Demande de congés payés",
-    corps: `${nom} demande ${jours} jour(s) de congés, du ${formatDate(date_debut)} au ${formatDate(date_fin)}. Merci de donner votre accord.`,
+    titre: soldeInsuffisant
+      ? "Demande de congés, solde insuffisant"
+      : "Demande de congés payés",
+    corps: `${nom} demande ${jours} jour(s) de congés, du ${formatDate(date_debut)} au ${formatDate(date_fin)}.${alerteSolde} Merci de donner votre accord.`,
   });
 
   await journaliser({

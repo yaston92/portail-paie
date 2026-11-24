@@ -24,6 +24,18 @@ export function estTypeDocumentSalarie(valeur: string): valeur is TypeDocumentSa
   return COMPARTIMENTS_SALARIE.some((c) => c.id === valeur);
 }
 
+/** Une seule ligne pour la pièce d'identité, recto et verso confondus. */
+export function compartimentsAffiches() {
+  return COMPARTIMENTS_SALARIE.filter((c) => c.id !== "piece_identite_verso").map((c) =>
+    c.id === "piece_identite_recto" ? { ...c, label: "Pièce d'identité" } : c
+  );
+}
+
+export function typesDuCompartiment(id: string): string[] {
+  if (id === "piece_identite_recto") return ["piece_identite_recto", "piece_identite_verso"];
+  return [id];
+}
+
 export function labelDocumentSalarie(type: string): string {
   return COMPARTIMENTS_SALARIE.find((c) => c.id === type)?.label ?? type;
 }

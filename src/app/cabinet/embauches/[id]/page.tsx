@@ -144,13 +144,17 @@ export default async function CabinetEmbaucheDetailPage({
               {
                 type: "recto",
                 chemin: e.piece_identite_recto_chemin,
-                label: "Pièce d'identité : recto",
+                label: "Pièce d'identité",
               },
-              {
-                type: "verso",
-                chemin: e.piece_identite_verso_chemin,
-                label: "Pièce d'identité : verso",
-              },
+              ...(e.piece_identite_verso_chemin
+                ? [
+                    {
+                      type: "verso",
+                      chemin: e.piece_identite_verso_chemin,
+                      label: "Pièce d'identité (verso déjà déposé)",
+                    },
+                  ]
+                : []),
               {
                 type: "carte_vitale",
                 chemin: e.carte_vitale_chemin,

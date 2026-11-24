@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { lireHeuresMinutes } from "@/lib/format";
 import { createClient } from "@/lib/supabase/client";
 import { formaterDetailJoursAbsences } from "@/lib/campagne";
 import {
@@ -52,6 +53,8 @@ export function CalendrierAbsences({
   );
   const [natureActive, setNatureActive] = useState<AbsenceNature>("cp");
   const [demi, setDemi] = useState(false);
+  const [heuresInjust, setHeuresInjust] = useState("1");
+  const [minutesInjust, setMinutesInjust] = useState("0");
   const [erreur, setErreur] = useState<string | null>(null);
   const supabaseRef = useRef(createClient());
   const supabase = supabaseRef.current;
@@ -125,7 +128,15 @@ export function CalendrierAbsences({
       return;
     }
 
-    const heuresPosees = demi ? Math.round((heures / 2) * 100) / 100 : heures;
+    let heuresPosees = demi ? Math.round((heures / 2) * 100) / 100 : heures;
+    if (natureActive === "injustifiee") {
+      const lu = lireHeuresMinutes(heuresInjust, minutesInjust);
+      if (lu.erreur || lu.valeur == null || lu.valeur <= 0) {
+        setErreur("Indiquez la durée en heures de l'absence injustifiée.");
+        return;
+      }
+      heuresPosees = lu.valeur;
+    }
     const { data, error } = await supabase
       .from("absences")
       .insert({
@@ -206,19 +217,42 @@ export function CalendrierAbsences({
               {NATURE_LABELS[n]}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() => setDemi((v) => !v)}
-            className={`rounded-full px-3 py-1 text-xs font-medium border ${
-              demi ? "border-gray-800 bg-gray-800 text-white" : "border-gray-300 bg-white text-gray-700"
-            }`}
-          >
-            Demi-journée
-          </button>
+          {natureActive === "injustifiee" ? (
+            <span className="flex items-center gap-2 text-xs text-gray-600">
+              <input
+                value={heuresInjust}
+                onChange={(e) => setHeuresInjust(e.target.value)}
+                inputMode="numeric"
+                className="w-14 rounded border border-gray-300 px-2 py-1"
+                aria-label="Heures"
+              />
+              h
+              <input
+                value={minutesInjust}
+                onChange={(e) => setMinutesInjust(e.target.value)}
+                inputMode="numeric"
+                className="w-14 rounded border border-gray-300 px-2 py-1"
+                aria-label="Minutes"
+              />
+              min, puis cliquez le jour
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setDemi((v) => !v)}
+              className={`rounded-full px-3 py-1 text-xs font-medium border ${
+                demi ? "border-gray-800 bg-gray-800 text-white" : "border-gray-300 bg-white text-gray-700"
+              }`}
+            >
+              Demi-journée
+            </button>
+          )}
           <span className="text-xs text-gray-500 self-center">
-            {demi
-              ? "Le prochain jour cliqué compte pour une demi-journée."
-              : "Choisissez une nature puis cliquez les jours concernés."}
+            {natureActive === "injustifiee"
+              ? "L'absence injustifiée se saisit en heures."
+              : demi
+                ? "Le prochain jour cliqué compte pour une demi-journée."
+                : "Choisissez une nature puis cliquez les jours concernés."}
           </span>
         </div>
       )}

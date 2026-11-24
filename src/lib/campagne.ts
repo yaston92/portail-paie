@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { estPresentSurMois, formatDate } from "@/lib/format";
+import { comparerSalaries, estPresentSurMois, formatDate } from "@/lib/format";
 import {
   NATURE_LABELS,
   type Absence,
@@ -115,7 +115,9 @@ export async function salariesAttendus(
     .select("*")
     .eq("dossier_id", dossierId)
     .order("nom");
-  return ((data ?? []) as Salarie[]).filter((s) => estPresentSurMois(s, mois));
+  return ((data ?? []) as Salarie[])
+    .filter((s) => estPresentSurMois(s, mois))
+    .sort(comparerSalaries);
 }
 
 /** Une saisie est complète si un mode est choisi (et le net renseigné le cas échéant). */

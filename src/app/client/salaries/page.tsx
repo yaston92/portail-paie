@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { estPresentSurMois, formatDate, moisCourant } from "@/lib/format";
+import { comparerSalaries, estPresentSurMois, formatDate, moisCourant } from "@/lib/format";
 import { labelMotifSortie } from "@/lib/sortie";
 import {
   Card,
@@ -20,11 +20,11 @@ export default async function ClientSalariesPage() {
 
   const { data } = await supabase
     .from("salaries")
-    .select("id, nom, prenom, date_entree, date_sortie, motif_sortie")
+    .select("id, nom, prenom, matricule, date_entree, date_sortie, motif_sortie")
     .eq("dossier_id", profile.dossier_id!)
     .order("nom");
 
-  const tous = (data ?? []) as Salarie[];
+  const tous = ((data ?? []) as Salarie[]).sort(comparerSalaries);
   const mois = moisCourant();
   const actifs = tous.filter((s) => estPresentSurMois(s, mois));
   const archives = tous.filter((s) => !estPresentSurMois(s, mois));

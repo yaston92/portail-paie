@@ -13,6 +13,7 @@ const STATUT_LABEL: Record<DemandeConge["statut"], string> = {
   validee: "Validée",
   refusee: "Refusée",
   annulee: "Annulée",
+  suppression_demandee: "Suppression à valider par l'employeur",
 };
 
 export function DemandeCongeForm({
@@ -191,7 +192,7 @@ export function DemandeCongeForm({
                   {d.commentaire ? ` : ${d.commentaire}` : ""}
                 </p>
               </div>
-              {d.statut !== "annulee" && (
+              {d.statut !== "annulee" && d.statut !== "suppression_demandee" && (
                 <div className="flex flex-wrap gap-2">
                   {edition === d.id ? (
                     <div className="grid gap-3 sm:grid-cols-2 w-full min-w-[16rem]">
@@ -228,7 +229,7 @@ export function DemandeCongeForm({
                     disabled={busy}
                     onClick={() => void annuler(d.id)}
                   >
-                    Supprimer
+                    Demander la suppression
                   </Button>
                 </div>
               )}

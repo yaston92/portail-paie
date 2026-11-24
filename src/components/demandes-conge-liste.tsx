@@ -19,6 +19,7 @@ const TONE: Record<
   validee: "green",
   refusee: "red",
   annulee: "gray",
+  suppression_demandee: "amber",
 };
 
 const LABEL: Record<DemandeConge["statut"], string> = {
@@ -26,6 +27,7 @@ const LABEL: Record<DemandeConge["statut"], string> = {
   validee: "Validée",
   refusee: "Refusée",
   annulee: "Annulée",
+  suppression_demandee: "Suppression à valider",
 };
 
 export function DemandesCongeListe({
@@ -63,7 +65,9 @@ export function DemandesCongeListe({
       setListe((prev) =>
         prev.map((d) => (d.id === id ? { ...d, ...json } : d))
       );
-      toastSuccess(decision === "validee" ? "Demande validée" : "Demande refusée");
+      toastSuccess(
+        decision === "validee" ? "Décision enregistrée" : "Décision enregistrée"
+      );
       router.refresh();
     } catch {
       setErreur("Réseau indisponible.");
@@ -96,17 +100,23 @@ export function DemandesCongeListe({
                 {d.commentaire && (
                   <p className="text-xs text-gray-500 mt-1">{d.commentaire}</p>
                 )}
+                {d.solde_restant != null && Number(d.jours) > Number(d.solde_restant) + 0.001 && (
+                  <p className="text-xs text-amber-800 mt-1">
+                    Solde insuffisant : le bulletin indique{" "}
+                    {Number(d.solde_restant).toLocaleString("fr-FR")} jour(s) restant(s).
+                  </p>
+                )}
                 <div className="mt-2">
                   <Badge variant={TONE[d.statut]}>{LABEL[d.statut]}</Badge>
                 </div>
               </div>
-              {d.statut === "en_attente" && (
+              {(d.statut === "en_attente" || d.statut === "suppression_demandee") && (
                 <div className="flex gap-2 items-start">
                   <Button
                     disabled={busyId === d.id}
                     onClick={() => decider(d.id, "validee")}
                   >
-                    Valider
+                    {d.statut === "suppression_demandee" ? "Valider la suppression" : "Valider"}
                   </Button>
                   <Button
                     variant="secondary"
@@ -116,7 +126,7 @@ export function DemandesCongeListe({
                       void decider(d.id, "refusee", motif || undefined);
                     }}
                   >
-                    Refuser
+                    {d.statut === "suppression_demandee" ? "Garder les congés" : "Refuser"}
                   </Button>
                 </div>
               )}

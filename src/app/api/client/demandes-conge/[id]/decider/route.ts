@@ -5,6 +5,7 @@ import { refuserSansDroit } from "@/lib/droits-serveur";
 import { journaliser } from "@/lib/audit";
 import {
   joursOuvres,
+  retirerAbsencesCp,
   synchroniserAbsencesDepuisDemande,
 } from "@/lib/demandes-conge";
 import { formatDate } from "@/lib/format";
@@ -60,6 +61,53 @@ export async function POST(
     if (!ok) {
       return NextResponse.json({ error: "Non autorisé" }, { status: 403 });
     }
+  }
+
+  if (d.statut === "suppression_demandee") {
+    const acceptee = body.data.decision === "validee";
+    if (acceptee) {
+      await retirerAbsencesCp({
+        salarieId: d.salarie_id,
+        jours: joursOuvres(d.date_debut, d.date_fin),
+      });
+    }
+    const statutRetour =
+      d.statut_avant === "validee" ||
+      d.statut_avant === "en_attente" ||
+      d.statut_avant === "refusee"
+        ? d.statut_avant
+        : "en_attente";
+    const { data: updated, error } = await admin
+      .from("demandes_conge")
+      .update({
+        statut: acceptee ? "annulee" : statutRetour,
+        statut_avant: null,
+        decideur_id: profile.id,
+        decision_commentaire: body.data.commentaire?.trim() || null,
+        decided_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id)
+      .select("*")
+      .single();
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    await marquerNotificationsDuLien(`/client/conges?demande=${id}`);
+    await notifier({
+      userIds: [d.demandeur_id],
+      titre: acceptee ? "Suppression de congés acceptée" : "Suppression de congés refusée",
+      corps: acceptee
+        ? `La suppression de vos congés du ${formatDate(d.date_debut)} au ${formatDate(d.date_fin)} a été acceptée.`
+        : `La suppression de vos congés du ${formatDate(d.date_debut)} au ${formatDate(d.date_fin)} a été refusée. La demande reste en place.`,
+      lien: "/salarie",
+    });
+    await journaliser({
+      userId: profile.id,
+      action: acceptee ? "suppression_conge_acceptee" : "suppression_conge_refusee",
+      cibleType: "demande_conge",
+      cibleId: id,
+      dossierId: d.dossier_id,
+    });
+    return NextResponse.json(updated);
   }
 
   if (d.statut !== "en_attente") {

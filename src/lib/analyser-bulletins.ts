@@ -10,6 +10,47 @@ import {
   segmentsUnePageChacun,
 } from "@/lib/pdf-bulletins";
 
+/** Reprend l'affectation du dernier dépôt du même dossier qui a le même nombre de pages. */
+async function reporterAppariement(
+  admin: SupabaseClient,
+  dossierId: string,
+  uploadId: string,
+  nbPages: number
+) {
+  const { data: uploads } = await admin
+    .from("bulletin_uploads")
+    .select("id, nb_pages")
+    .eq("dossier_id", dossierId)
+    .neq("id", uploadId)
+    .not("nb_pages", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(6);
+  const modele = (uploads ?? []).find((u) => u.nb_pages === nbPages);
+  if (!modele) return null;
+  const { data } = await admin
+    .from("bulletin_segments")
+    .select(
+      "page_debut, page_fin, salarie_id, cp_acquis, cp_pris, cp_restant, cp_acquis_n1, cp_acquis_n, cp_pris_n1, cp_pris_n"
+    )
+    .eq("upload_id", modele.id)
+    .order("page_debut");
+  const lignes = data ?? [];
+  if (!lignes.some((l) => l.salarie_id)) return null;
+  return lignes.map((l) => ({
+    pageDebut: l.page_debut as number,
+    pageFin: l.page_fin as number,
+    salarieId: (l.salarie_id as string | null) ?? null,
+    cpAcquis: l.cp_acquis as number | null,
+    cpPris: l.cp_pris as number | null,
+    cpRestant: l.cp_restant as number | null,
+    cpAcquisN1: l.cp_acquis_n1 as number | null,
+    cpAcquisN: l.cp_acquis_n as number | null,
+    cpPrisN1: l.cp_pris_n1 as number | null,
+    cpPrisN: l.cp_pris_n as number | null,
+    texteApercu: "Repris du dépôt précédent",
+  }));
+}
+
 /** Découpe un PDF déjà stocké et prévient la personne qui l'a déposé. */
 export async function analyserBulletinDepose(opts: {
   admin: SupabaseClient;
@@ -72,10 +113,18 @@ export async function analyserBulletinDepose(opts: {
     nir: nirParId.get(s.id) ?? null,
   }));
   const texteVide = textesPages.every((t) => !t.trim());
-  const segments =
+  let segments =
     texteVide && nbPages > 1
       ? segmentsUnePageChacun(nbPages)
       : detecterSegments(textesPages, pourApparier);
+  let repris = false;
+  if (segments.length > 0 && segments.every((s) => !s.salarieId)) {
+    const report = await reporterAppariement(admin, dossierId, uploadId, nbPages);
+    if (report && report.length > 0) {
+      segments = report;
+      repris = true;
+    }
+  }
 
   if (segments.length > 0) {
     const { count: dejaAvantInsert } = await admin
@@ -123,12 +172,16 @@ export async function analyserBulletinDepose(opts: {
   const nonApparies = segments.filter((s) => !s.salarieId).length;
   await notifier({
     userIds: [userId],
-    titre: texteVide
-      ? "PDF reçu, noms illisibles"
-      : "Découpage des bulletins terminé",
-    corps: texteVide
-      ? "Les lettres de ce PDF sont dessinées : les noms ne peuvent pas être lus. Réexportez les bulletins depuis le logiciel de paie, avec le texte sélectionnable."
-      : nonApparies > 0
+    titre: repris
+      ? "Découpage repris sur le dépôt précédent"
+      : texteVide
+        ? "Découpage prêt, noms à affecter"
+        : "Découpage des bulletins terminé",
+    corps: repris
+      ? `${segments.length} bulletin(s) repris sur un dépôt du même nombre de pages. Contrôlez les noms avant de publier.`
+      : texteVide
+        ? "Les noms n'ont pas été lus. Chaque page est proposée comme un bulletin : affectez le salarié, puis publiez."
+        : nonApparies > 0
         ? `${segments.length} bulletin(s) détecté(s), ${nonApparies} à affecter.`
         : `${segments.length} bulletin(s) détecté(s). Vous pouvez contrôler puis publier.`,
     lien: `/cabinet/bulletins/uploads/${uploadId}`,

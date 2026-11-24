@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Alert, Button, Input, Label, Textarea } from "@/components/ui";
 import { CalendrierAbsences } from "@/components/calendrier-absences";
-import { lireHeuresMinutes, partiesHeures } from "@/lib/format";
+import { lireHeuresMinutes, partiesHeures, salarieSuivantBoucle } from "@/lib/format";
 import { toastError, toastSuccess } from "@/lib/toast";
 import type { Absence, SaisieMode, SaisieVariables } from "@/lib/types";
 
@@ -15,8 +15,9 @@ interface Props {
   mois: string;
   heuresParJour: number;
   campagneId: string;
-  /** Salarié suivant dans la liste du mois. Vide pour le dernier. */
-  suivantId?: string | null;
+  /** Ordre des salariés du mois, et salarié par lequel la saisie a commencé. */
+  ordreIds?: string[];
+  departId?: string | null;
   disabled?: boolean;
 }
 
@@ -30,7 +31,8 @@ export function SaisieSalarie({
   mois,
   heuresParJour,
   campagneId,
-  suivantId = null,
+  ordreIds = [],
+  departId = null,
   disabled = false,
 }: Props) {
   const router = useRouter();
@@ -46,9 +48,9 @@ export function SaisieSalarie({
   const [message, setMessage] = useState("");
 
   async function enregistrer() {
-    if (!mode) {
+    if (!mode && !note.trim()) {
       setEtat("erreur");
-      setMessage("Choisissez l'une des trois options avant d'enregistrer.");
+      setMessage("Choisissez une option, ou écrivez une note.");
       return;
     }
     if (mode === "net" && !(parseFloat(netMontant) > 0)) {
@@ -69,15 +71,27 @@ export function SaisieSalarie({
     }
     setEtat("envoi");
     const supabase = createClient();
+    const suite = salarieSuivantBoucle(
+      ordreIds.map((id) => ({ id })),
+      saisie.salarie_id,
+      departId
+    );
     const { error } = await supabase
       .from("saisies_variables")
-      .update({
-        mode,
-        net_montant: mode === "net" ? parseFloat(netMontant) : null,
-        heures_supp: mode === "variables" ? heuresSupp : null,
-        note: note.trim() || null,
-        updated_at: new Date().toISOString(),
-      })
+      .update(
+        mode
+          ? {
+              mode,
+              net_montant: mode === "net" ? parseFloat(netMontant) : null,
+              heures_supp: mode === "variables" ? heuresSupp : null,
+              note: note.trim() || null,
+              updated_at: new Date().toISOString(),
+            }
+          : {
+              note: note.trim() || null,
+              updated_at: new Date().toISOString(),
+            }
+      )
       .eq("id", saisie.id);
     if (error) {
       setEtat("erreur");
@@ -86,11 +100,11 @@ export function SaisieSalarie({
       return;
     }
     setEtat("ok");
-    setMessage(suivantId ? "Enregistré. Passage au salarié suivant." : "Enregistré : saisie OK");
-    toastSuccess(suivantId ? "Enregistré. Salarié suivant." : "Enregistré : saisie OK");
+    setMessage(suite ? "Enregistré. Passage au salarié suivant." : "Enregistré : saisie OK");
+    toastSuccess(suite ? "Enregistré. Salarié suivant." : "Enregistré : saisie OK");
     router.push(
-      suivantId
-        ? `/client/variables/${campagneId}/salarie/${suivantId}`
+      suite
+        ? `/client/variables/${campagneId}/salarie/${suite.id}?depart=${suite.depart}`
         : `/client/variables/${campagneId}`
     );
   }
@@ -185,7 +199,7 @@ export function SaisieSalarie({
         </div>
       )}
 
-      {(mode === "net" || mode === "variables") && (
+      {mode !== "ras" && (
         <div>
           <Label>
             {mode === "net"

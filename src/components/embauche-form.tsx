@@ -135,12 +135,7 @@ export function EmbaucheForm({ embauche, conventionCollective }: Props) {
         <div className="grid sm:grid-cols-2 gap-3">
           <ChampPiece
             name="piece_identite_recto"
-            label={`Pièce d'identité : recto${accompagnement || embauche ? "" : " *"}`}
-            required={!accompagnement && !embauche}
-          />
-          <ChampPiece
-            name="piece_identite_verso"
-            label={`Pièce d'identité : verso${accompagnement || embauche ? "" : " *"}`}
+            label={`Pièce d'identité${accompagnement || embauche ? "" : " *"}`}
             required={!accompagnement && !embauche}
           />
         </div>

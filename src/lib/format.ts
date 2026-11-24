@@ -13,6 +13,40 @@ export const MOIS_FR = [
   "Décembre",
 ];
 
+/** Numéro de matricule, puis nom. Les matricules vides passent à la fin. */
+export function comparerSalaries<
+  T extends { matricule?: string | null; nom?: string | null; prenom?: string | null },
+>(a: T, b: T): number {
+  const ma = (a.matricule ?? "").trim();
+  const mb = (b.matricule ?? "").trim();
+  if (ma && mb) {
+    const cmp = ma.localeCompare(mb, "fr", { numeric: true, sensitivity: "base" });
+    if (cmp !== 0) return cmp;
+  } else if (ma !== mb) {
+    return ma ? -1 : 1;
+  }
+  const nom = (a.nom ?? "").localeCompare(b.nom ?? "", "fr", { sensitivity: "base" });
+  if (nom !== 0) return nom;
+  return (a.prenom ?? "").localeCompare(b.prenom ?? "", "fr", { sensitivity: "base" });
+}
+
+/** Suite de saisie : on part du salarié ouvert, on fait le tour, et on s'arrête juste avant lui. */
+export function salarieSuivantBoucle<T extends { id: string }>(
+  ordre: T[],
+  actuelId: string,
+  departId: string | null
+): { id: string; depart: string } | null {
+  if (ordre.length <= 1) return null;
+  const index = ordre.findIndex((s) => s.id === actuelId);
+  if (index < 0) return null;
+  const origine =
+    departId && ordre.some((s) => s.id === departId) ? departId : actuelId;
+  const origineIndex = ordre.findIndex((s) => s.id === origine);
+  const next = ordre[(index + 1) % ordre.length];
+  if (ordre.findIndex((s) => s.id === next.id) === origineIndex) return null;
+  return { id: next.id, depart: origine };
+}
+
 /** '2026-09-01' -> 'Septembre 2026' */
 export function moisLabel(mois: string): string {
   const d = new Date(mois + "T00:00:00");

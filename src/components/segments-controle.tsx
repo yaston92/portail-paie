@@ -230,7 +230,7 @@ export function SegmentsControle({
       toastError(msg);
       return;
     }
-    const ok = `${json.publies} bulletin(s) publié(s). Le client et les salariés ont été notifiés.`;
+    const ok = `${json.publies} bulletin(s) envoyé(s) à l'employeur. Les salariés les recevront après sa validation.`;
     setMessage(ok);
     toastSuccess(ok);
     router.refresh();
@@ -248,11 +248,10 @@ export function SegmentsControle({
     <div className="space-y-4">
       {erreur && <Alert variant="error">{erreur}</Alert>}
       {message && <Alert variant="success">{message}</Alert>}
-      {segments.length > 0 && segments.every((s) => !s.texte_apercu?.trim()) && (
-        <Alert variant="error">
-          Le texte de ce PDF n&apos;a pas pu être lu, le découpage par salarié est
-          donc impossible. Réexportez les bulletins depuis le logiciel de paie,
-          en PDF avec le texte sélectionnable.
+      {segments.length > 0 && segments.every((s) => !s.texte_apercu?.trim() && !s.salarie_id) && (
+        <Alert>
+          Les noms n&apos;ont pas été lus automatiquement. Chaque page est un
+          bulletin : choisissez le salarié, puis publiez.
         </Alert>
       )}
 

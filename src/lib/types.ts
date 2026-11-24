@@ -248,6 +248,8 @@ export interface Bulletin {
   nom_fichier: string;
   upload_id: string | null;
   published_at: string;
+  /** Faux tant que l'employeur n'a pas validé l'envoi aux salariés. */
+  diffuse_aux_salaries?: boolean;
 }
 
 export interface SoldeCp {
@@ -270,7 +272,8 @@ export type DemandeCongeStatut =
   | "en_attente"
   | "validee"
   | "refusee"
-  | "annulee";
+  | "annulee"
+  | "suppression_demandee";
 
 export interface DemandeConge {
   id: string;
@@ -285,6 +288,9 @@ export interface DemandeConge {
   decideur_id: string | null;
   decision_commentaire: string | null;
   decided_at: string | null;
+  statut_avant?: string | null;
+  /** Ajouté par l'API client : solde du bulletin, pour signaler un dépassement. */
+  solde_restant?: number | null;
   pending_sync: string[];
   created_at: string;
   updated_at: string;

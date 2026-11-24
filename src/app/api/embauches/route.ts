@@ -121,9 +121,7 @@ export async function POST(request: Request) {
       manquants.push("Précisez si le salaire est en brut ou en net");
     if (!poste) manquants.push("Poste occupé");
     if (!recto && !existante?.piece_identite_recto_chemin)
-      manquants.push("Pièce d'identité : recto");
-    if (!verso && !existante?.piece_identite_verso_chemin)
-      manquants.push("Pièce d'identité : verso");
+      manquants.push("Pièce d'identité");
   }
   if (
     contratATerme(typeContrat) &&

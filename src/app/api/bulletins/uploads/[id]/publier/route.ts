@@ -87,6 +87,7 @@ export async function POST(
   );
 
   const source = await telechargerFichier("bulletins", upload.chemin);
+  let envoiDiffere = true;
   const salariesNotifiables: {
     userId: string;
     bulletinId: string;
@@ -107,22 +108,34 @@ export async function POST(
     const chemin = `dossiers/${upload.dossier_id}/${upload.mois}/${salarie.id}.pdf`;
     await uploaderFichier("bulletins", chemin, pdf, "application/pdf");
 
-    const { data: ligne } = await admin
+    const ligneBulletin = {
+      dossier_id: upload.dossier_id,
+      salarie_id: salarie.id,
+      mois: upload.mois,
+      chemin,
+      nom_fichier: nomFichier,
+      upload_id: id,
+      published_at: new Date().toISOString(),
+      diffuse_aux_salaries: false,
+    };
+    let { data: ligne, error: erreurLigne } = await admin
       .from("bulletins")
-      .upsert(
-        {
-          dossier_id: upload.dossier_id,
-          salarie_id: salarie.id,
-          mois: upload.mois,
-          chemin,
-          nom_fichier: nomFichier,
-          upload_id: id,
-          published_at: new Date().toISOString(),
-        },
-        { onConflict: "salarie_id,mois" }
-      )
+      .upsert(ligneBulletin, { onConflict: "salarie_id,mois" })
       .select("id")
       .single();
+    if (erreurLigne && /diffuse_aux_salaries/.test(erreurLigne.message)) {
+      envoiDiffere = false;
+      const sansColonne = { ...ligneBulletin };
+      delete (sansColonne as { diffuse_aux_salaries?: boolean }).diffuse_aux_salaries;
+      const second = await admin
+        .from("bulletins")
+        .upsert(sansColonne, { onConflict: "salarie_id,mois" })
+        .select("id")
+        .single();
+      ligne = second.data;
+      erreurLigne = second.error;
+    }
+    if (erreurLigne) throw new Error(erreurLigne.message);
 
     // Solde CP : valeurs contrôlées sur le segment, sinon ré-extraction sur le PDF découpé
     let cpAcquis = segment.cp_acquis;
@@ -182,7 +195,7 @@ export async function POST(
     }
 
     // Notification du salarié (sauf opposition au bulletin dématérialisé)
-    if (ligne && salarie.profile_id && !salarie.opposition_bulletin) {
+    if (!envoiDiffere && ligne && salarie.profile_id && !salarie.opposition_bulletin) {
       salariesNotifiables.push({
         userId: salarie.profile_id,
         bulletinId: ligne.id,
@@ -201,16 +214,17 @@ export async function POST(
     .update({ statut: "publie", published_at: new Date().toISOString() })
     .eq("id", id);
 
-  // Campagne du même mois → statut « publié »
-  await admin
-    .from("campagnes")
-    .update({
-      statut: "bulletins_envoyes",
-      traitee_at: new Date().toISOString(),
-    })
-    .eq("dossier_id", upload.dossier_id)
-    .eq("mois", upload.mois)
-    .in("statut", ["ouverte", "envoyee", "cloturee_identique", "bulletins_envoyes"]);
+  if (!envoiDiffere) {
+    await admin
+      .from("campagnes")
+      .update({
+        statut: "bulletins_envoyes",
+        traitee_at: new Date().toISOString(),
+      })
+      .eq("dossier_id", upload.dossier_id)
+      .eq("mois", upload.mois)
+      .in("statut", ["ouverte", "envoyee", "cloturee_identique", "bulletins_envoyes"]);
+  }
 
   await journaliser({
     userId: profile.id,
@@ -225,9 +239,9 @@ export async function POST(
   await notifier({
     userIds: await destinatairesClient(upload.dossier_id),
     titre: `Les bulletins de paie de ${libelleMois} sont arrivés`,
-    corps:
-      `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). ` +
-      "Ouvrez votre espace pour les consulter. Vous pouvez aussi les enregistrer.",
+    corps: envoiDiffere
+      ? `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). Ouvrez-les, puis validez pour les envoyer aux salariés.`
+      : `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). Ouvrez votre espace pour les consulter.`,
     lien: "/client/bulletins",
     libelleLien: "Voir les bulletins",
   });

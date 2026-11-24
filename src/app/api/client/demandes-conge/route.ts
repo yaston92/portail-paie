@@ -31,6 +31,20 @@ export async function GET() {
   }
 
   const { data, error } = await query;
+  const lignes = (data ?? []) as (DemandeConge & { salarie_id: string })[];
+  if (!error && lignes.length > 0) {
+    const ids = [...new Set(lignes.map((l) => l.salarie_id))];
+    const { data: soldes } = await admin
+      .from("soldes_cp")
+      .select("salarie_id, restant")
+      .in("salarie_id", ids);
+    const parSalarie = new Map(
+      (soldes ?? []).map((s) => [s.salarie_id as string, s.restant as number | null])
+    );
+    return NextResponse.json(
+      lignes.map((l) => ({ ...l, solde_restant: parSalarie.get(l.salarie_id) ?? null }))
+    );
+  }
   if (error) {
     // Fallback sans jointure si le nom de FK diffère
     let q2 = admin

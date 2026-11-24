@@ -5,7 +5,7 @@ import { getCabinetActif } from "@/lib/cabinet";
 import { aLeDroit } from "@/lib/droits";
 import { createClient } from "@/lib/supabase/server";
 import { getAccesClientDossier } from "@/lib/acces-client";
-import { estPresentSurMois, formatDate, moisCourant, moisLabel } from "@/lib/format";
+import { comparerSalaries, estPresentSurMois, formatDate, moisCourant, moisLabel } from "@/lib/format";
 import { OuvrirCampagnes } from "@/components/campagne-cabinet-actions";
 import { DossierCreeToast } from "@/components/dossier-cree-toast";
 import { DossierEditForm } from "@/components/dossier-edit-form";
@@ -101,7 +101,7 @@ export default async function DossierDetailPage({
     collaborateursSelectionnes.push(d.collaborateur_id);
   }
 
-  const tous = (salaries ?? []) as Salarie[];
+  const tous = ((salaries ?? []) as Salarie[]).sort(comparerSalaries);
   const actifs = tous.filter((s) => estPresentSurMois(s, mois));
   const archives = tous.filter((s) => !estPresentSurMois(s, mois));
   const campagne = campagneMois as Pick<Campagne, "id" | "statut"> | null;

@@ -3,8 +3,9 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  COMPARTIMENTS_SALARIE,
+  compartimentsAffiches,
   labelDocumentSalarie,
+  typesDuCompartiment,
   type TypeDocumentSalarie,
 } from "@/lib/documents-salarie";
 import { formatDate } from "@/lib/format";
@@ -32,13 +33,13 @@ export function DocumentsSalarie({
         </p>
       </div>
       <div className="grid md:grid-cols-2 gap-3">
-        {COMPARTIMENTS_SALARIE.map((c) => (
+        {compartimentsAffiches().map((c) => (
           <Compartiment
             key={c.id}
             salarieId={salarieId}
             type={c.id}
             label={c.label}
-            fichiers={documents.filter((d) => d.type_document === c.id)}
+            fichiers={documents.filter((d) => typesDuCompartiment(c.id).includes(d.type_document))}
             peutDeposer={peutDeposer}
           />
         ))}

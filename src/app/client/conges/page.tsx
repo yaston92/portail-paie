@@ -9,16 +9,28 @@ export default async function ClientCongesPage() {
   const profile = await requireRole(["client"]);
   const supabase = await createClient();
 
-  const { data } = await supabase
-    .from("demandes_conge")
-    .select("*, salaries(nom, prenom)")
-    .eq("dossier_id", profile.dossier_id!)
-    .order("created_at", { ascending: false })
-    .limit(200);
+  const [{ data }, { data: soldes }] = await Promise.all([
+    supabase
+      .from("demandes_conge")
+      .select("*, salaries(nom, prenom)")
+      .eq("dossier_id", profile.dossier_id!)
+      .order("created_at", { ascending: false })
+      .limit(200),
+    supabase
+      .from("soldes_cp")
+      .select("salarie_id, restant")
+      .eq("dossier_id", profile.dossier_id!),
+  ]);
+  const parSalarie = new Map(
+    (soldes ?? []).map((s) => [s.salarie_id as string, s.restant as number | null])
+  );
 
-  const demandes = (data ?? []) as (DemandeConge & {
+  const demandes = ((data ?? []) as (DemandeConge & {
     salaries?: { nom: string; prenom: string } | null;
-  })[];
+  })[]).map((d) => ({
+    ...d,
+    solde_restant: parSalarie.get(d.salarie_id) ?? null,
+  }));
 
   return (
     <div className="space-y-6">

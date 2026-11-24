@@ -10,6 +10,7 @@ import {
   PageHeader,
 } from "@/components/ui";
 import { ActionsBulletin } from "@/components/actions-bulletin";
+import { ValiderEnvoiSalaries } from "@/components/valider-envoi-salaries";
 import type { Bulletin } from "@/lib/types";
 
 export default async function ClientBulletinsMoisPage({
@@ -30,6 +31,7 @@ export default async function ClientBulletinsMoisPage({
     .eq("mois", mois)
     .order("nom_fichier");
   const bulletins = (data ?? []) as Bulletin[];
+  const enAttente = bulletins.filter((b) => b.diffuse_aux_salaries === false).length;
 
   return (
     <div className="space-y-6">
@@ -45,6 +47,7 @@ export default async function ClientBulletinsMoisPage({
           </Link>
         }
       />
+      {enAttente > 0 && <ValiderEnvoiSalaries mois={mois} nombre={enAttente} />}
       {bulletins.length === 0 ? (
         <EmptyState message="Aucun bulletin pour ce mois." />
       ) : (

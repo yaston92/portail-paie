@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { salariesAttendus } from "@/lib/campagne";
 import { chargerNotes } from "@/lib/notes";
 import { formatDate, moisLabel } from "@/lib/format";
+import { reporterArretsSurSaisie } from "@/lib/arrets-vers-saisie";
 import { labelMotifSortie } from "@/lib/sortie";
 import { SaisieSalarie } from "@/components/saisie-salarie";
 import { NotesThread } from "@/components/notes-thread";
@@ -14,11 +15,14 @@ import type { Absence, Campagne, Salarie, SaisieVariables } from "@/lib/types";
 
 export default async function SaisieSalariePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string; salarieId: string }>;
+  searchParams: Promise<{ depart?: string }>;
 }) {
   const profile = await requireRole(["client"]);
   const { id, salarieId } = await params;
+  const { depart } = await searchParams;
   const supabase = await createClient();
 
   const [{ data: campagneData }, { data: salarieData }, { data: saisieExistante }] =
@@ -47,8 +51,6 @@ export default async function SaisieSalariePage({
   const salarie = salarieData as Salarie;
   const verrouillee = campagne.statut !== "ouverte";
   const attendus = await salariesAttendus(supabase, profile.dossier_id!, campagne.mois);
-  const indexActuel = attendus.findIndex((s) => s.id === salarieId);
-  const suivantId = indexActuel >= 0 ? attendus[indexActuel + 1]?.id ?? null : null;
 
   // Saisie : créée si absente (possible uniquement campagne ouverte)
   let saisie = saisieExistante;
@@ -66,6 +68,16 @@ export default async function SaisieSalariePage({
   }
   if (!saisie) notFound();
   const s = saisie as SaisieVariables;
+  const heuresParJour = salarie.duree_hebdo ? Number(salarie.duree_hebdo) / 5 : 7;
+  if (!verrouillee) {
+    await reporterArretsSurSaisie({
+      saisieId: s.id,
+      dossierId: profile.dossier_id!,
+      salarieId,
+      mois: campagne.mois,
+      heuresParJour,
+    });
+  }
 
   const [{ data: absences }, notesSalarie] = await Promise.all([
     supabase.from("absences").select("*").eq("saisie_id", s.id),
@@ -75,8 +87,6 @@ export default async function SaisieSalariePage({
       salarieId,
     }),
   ]);
-
-  const heuresParJour = salarie.duree_hebdo ? Number(salarie.duree_hebdo) / 5 : 7;
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -136,7 +146,8 @@ export default async function SaisieSalariePage({
             mois={campagne.mois}
             heuresParJour={heuresParJour}
             campagneId={id}
-            suivantId={suivantId}
+            ordreIds={attendus.map((x) => x.id)}
+            departId={depart ?? null}
             disabled={verrouillee}
           />
         </CardBody>

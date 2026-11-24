@@ -1,7 +1,9 @@
 import path from "path";
 
-const ECHELLE = 1.25;
-const PAGES_MAX = 40;
+const ECHELLE = 1;
+const PAGES_MAX = 80;
+/** Bandeau haut de page : le nom et le matricule y sont presque toujours. */
+const PART_BANDEAU = 0.34;
 
 /**
  * Certains logiciels de paie (export « QPtmp », pdf redessiné) tracent les
@@ -34,25 +36,34 @@ export async function lireTexteDessine(pdf: Buffer): Promise<string[] | null> {
   } as Parameters<typeof pdfjs.getDocument>[0]);
 
   const { createWorker, PSM } = await import("tesseract.js");
-  const lecteur = await createWorker("fra", 1, {
+  const optionsLecteur = {
     langPath: path.join(process.cwd(), "assets/tessdata"),
     gzip: true,
     cachePath: "/tmp/tessdata",
-  });
+  };
+  const lecteurs = await Promise.all([
+    createWorker("fra", 1, optionsLecteur),
+    createWorker("fra", 1, optionsLecteur),
+  ]);
 
   try {
+    await Promise.all(
+      lecteurs.map((lecteur) =>
+        lecteur.setParameters({
+          preserve_interword_spaces: "1",
+          tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
+        })
+      )
+    );
     const doc = await chargement.promise;
-    await lecteur.setParameters({
-      preserve_interword_spaces: "1",
-      tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
-    });
     const total = doc.numPages;
     const limite = Math.min(total, PAGES_MAX);
     if (total > PAGES_MAX) {
       console.warn("[pdf] lecture des lettres dessinées limitée à", PAGES_MAX, "pages sur", total);
     }
     const textes = new Array<string>(total).fill("");
-    for (let i = 1; i <= limite; i++) {
+
+    async function lirePage(i: number, lecteur: (typeof lecteurs)[number]) {
       const page = await doc.getPage(i);
       try {
         const viewport = page.getViewport({ scale: ECHELLE });
@@ -69,7 +80,22 @@ export async function lireTexteDessine(pdf: Buffer): Promise<string[] | null> {
           canvas: surface as unknown as HTMLCanvasElement,
         });
         await rendu.promise;
-        const { data: lu } = await lecteur.recognize(surface.toBuffer("image/png"));
+        const hauteur = Math.max(48, Math.ceil(surface.height * PART_BANDEAU));
+        const bandeau = canvas.createCanvas(surface.width, hauteur);
+        bandeau
+          .getContext("2d")
+          .drawImage(
+            surface,
+            0,
+            0,
+            surface.width,
+            hauteur,
+            0,
+            0,
+            surface.width,
+            hauteur
+          );
+        const { data: lu } = await lecteur.recognize(bandeau.toBuffer("image/png"));
         textes[i - 1] = lu.text ?? "";
       } catch (e) {
         console.error("[pdf] page dessinée illisible", i, e);
@@ -78,9 +104,16 @@ export async function lireTexteDessine(pdf: Buffer): Promise<string[] | null> {
         page.cleanup();
       }
     }
+
+    for (let i = 1; i <= limite; i += 2) {
+      await Promise.all([
+        lirePage(i, lecteurs[0]),
+        i + 1 <= limite ? lirePage(i + 1, lecteurs[1]) : Promise.resolve(),
+      ]);
+    }
     return textes;
   } finally {
-    await lecteur.terminate();
+    await Promise.all(lecteurs.map((lecteur) => lecteur.terminate()));
     await chargement.destroy().catch(() => undefined);
   }
 }
