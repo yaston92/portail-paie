@@ -3,7 +3,6 @@ import { pathToFileURL } from "url";
 import { DOMMatrix, DOMPoint, DOMRect } from "@napi-rs/canvas/geometry.js";
 import { PDFDocument } from "pdf-lib";
 import { racineNir } from "@/lib/format";
-import { lireTexteDessine } from "@/lib/ocr-bulletins";
 import type { Salarie } from "@/lib/types";
 
 /**
@@ -158,13 +157,42 @@ function textePageDepuisItems(items: unknown[]): string {
   return texte;
 }
 
-/** Extrait le texte de chaque page du PDF (pdfjs legacy, sans worker). */
+/** Texte sélectionnable uniquement. Pas de lecture d'image : elle dépasse le temps du serveur et laisse le dépôt bloqué. */
 export async function extraireTextesPages(pdf: Buffer): Promise<string[]> {
   pdf = normaliserPdf(pdf);
   if (!estPdfValide(pdf)) {
     throw new Error("NOT_A_PDF");
   }
-  const renduPossible = await assurerMoteurPdf();
+  const pagesVides = async () => {
+    try {
+      const doc = await PDFDocument.load(pdf, { ignoreEncryption: true });
+      return Array.from({ length: Math.max(doc.getPageCount(), 1) }, () => "");
+    } catch {
+      return [""];
+    }
+  };
+  let delai: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const textes = await Promise.race([
+      lireTexteSelectionnable(pdf),
+      new Promise<string[]>((resolve) => {
+        delai = setTimeout(() => {
+          void pagesVides().then(resolve);
+        }, 20000);
+      }),
+    ]);
+    if (textes.some((t) => t.trim())) return textes;
+    return pagesVides();
+  } catch (e) {
+    console.error("[pdf] lecture du texte:", e);
+    return pagesVides();
+  } finally {
+    if (delai) clearTimeout(delai);
+  }
+}
+
+async function lireTexteSelectionnable(pdf: Buffer): Promise<string[]> {
+  await assurerMoteurPdf();
 
   const essais: Record<string, unknown>[] = [
     {
@@ -220,22 +248,11 @@ export async function extraireTextesPages(pdf: Buffer): Promise<string[]> {
     }
   }
 
-  if (renduPossible) {
-    try {
-      const dessines = await lireTexteDessine(pdf);
-      if (dessines?.some((t) => t.trim())) return dessines;
-    } catch (e) {
-      console.error("[pdf] lecture des lettres dessinées:", e);
-    }
+  if (derniereErreur && !(derniereErreur instanceof Error && derniereErreur.message === "TEXTE_VIDE")) {
+    console.error("[pdf] texte sélectionnable absent:", derniereErreur);
   }
-
-  // Dernier recours : le PDF s'ouvre, le texte sera complété à la main.
-  try {
-    const doc = await PDFDocument.load(pdf, { ignoreEncryption: true });
-    return Array.from({ length: Math.max(doc.getPageCount(), 1) }, () => "");
-  } catch {
-    throw derniereErreur instanceof Error ? derniereErreur : new Error("PDF_ILLISIBLE");
-  }
+  const doc = await PDFDocument.load(pdf, { ignoreEncryption: true });
+  return Array.from({ length: Math.max(doc.getPageCount(), 1) }, () => "");
 }
 
 function matriculeCanonique(matricule: string): string {
