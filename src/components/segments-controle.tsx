@@ -285,7 +285,7 @@ export function SegmentsControle({
       {!fige && (
         <div className="flex flex-wrap items-center gap-3">
           {nonApparies > 0 ? (
-            <Badge variant="red">{nonApparies} bulletin(s) sans salarié</Badge>
+            <Badge variant="red">{nonApparies} à affecter manuellement</Badge>
           ) : (
             <Badge variant="green">Chaque bulletin a un salarié</Badge>
           )}
@@ -413,7 +413,7 @@ export function SegmentsControle({
                       majSegment(seg.id, { salarie_id: e.target.value || null })
                     }
                   >
-                    <option value="">- Non apparié -</option>
+                    <option value="">À affecter manuellement</option>
                     {salaries.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.nom} {s.prenom}
@@ -428,6 +428,9 @@ export function SegmentsControle({
                 {!fige && seg.salarie_id && proposes.get(seg.id) !== seg.salarie_id && (
                   <p className="mt-1 text-[11px] text-gray-500">Affectation modifiée</p>
                 )}
+                {seg.texte_apercu ? (
+                  <p className="mt-1 max-w-xs text-xs text-gray-500">{seg.texte_apercu}</p>
+                ) : null}
               </Td>
               {(
                 [

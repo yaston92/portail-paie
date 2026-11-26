@@ -3,53 +3,8 @@ import { journaliser } from "@/lib/audit";
 import { salariesAttendus } from "@/lib/campagne";
 import { dechiffrer } from "@/lib/crypto";
 import { notifier } from "@/lib/notify";
-import {
-  compterPagesPdf,
-  detecterSegments,
-  extraireTextesPages,
-  segmentsUnePageChacun,
-} from "@/lib/pdf-bulletins";
-
-/** Reprend l'affectation du dernier dépôt du même dossier qui a le même nombre de pages. */
-async function reporterAppariement(
-  admin: SupabaseClient,
-  dossierId: string,
-  uploadId: string,
-  nbPages: number
-) {
-  const { data: uploads } = await admin
-    .from("bulletin_uploads")
-    .select("id, nb_pages")
-    .eq("dossier_id", dossierId)
-    .neq("id", uploadId)
-    .not("nb_pages", "is", null)
-    .order("created_at", { ascending: false })
-    .limit(6);
-  const modele = (uploads ?? []).find((u) => u.nb_pages === nbPages);
-  if (!modele) return null;
-  const { data } = await admin
-    .from("bulletin_segments")
-    .select(
-      "page_debut, page_fin, salarie_id, cp_acquis, cp_pris, cp_restant, cp_acquis_n1, cp_acquis_n, cp_pris_n1, cp_pris_n"
-    )
-    .eq("upload_id", modele.id)
-    .order("page_debut");
-  const lignes = data ?? [];
-  if (!lignes.some((l) => l.salarie_id)) return null;
-  return lignes.map((l) => ({
-    pageDebut: l.page_debut as number,
-    pageFin: l.page_fin as number,
-    salarieId: (l.salarie_id as string | null) ?? null,
-    cpAcquis: null,
-    cpPris: null,
-    cpRestant: null,
-    cpAcquisN1: null,
-    cpAcquisN: null,
-    cpPrisN1: null,
-    cpPrisN: null,
-    texteApercu: "Repris du dépôt précédent",
-  }));
-}
+import { compterPagesPdf, segmentsUnePageChacun } from "@/lib/pdf-bulletins";
+import { lireEtAffecterBulletins, segmentDepuisBulletin } from "@/lib/parser-bulletin";
 
 /** Découpe un PDF déjà stocké et prévient la personne qui l'a déposé. */
 export async function analyserBulletinDepose(opts: {
@@ -79,14 +34,11 @@ export async function analyserBulletinDepose(opts: {
   }
 
   const nbPages = await compterPagesPdf(contenu);
-  let textesPages: string[] = [];
-  try {
-    textesPages = await extraireTextesPages(contenu);
-  } catch (e) {
-    console.error("[bulletins/upload] lecture PDF impossible:", e);
-  }
-  while (textesPages.length < nbPages) textesPages.push("");
-  if (textesPages.length > nbPages) textesPages = textesPages.slice(0, nbPages);
+  const { data: dossier } = await admin
+    .from("dossiers")
+    .select("siret")
+    .eq("id", dossierId)
+    .maybeSingle();
 
   const salaries = await salariesAttendus(admin, dossierId, mois);
   const ids = salaries.map((s) => s.id);
@@ -112,12 +64,24 @@ export async function analyserBulletinDepose(opts: {
     matricule: s.matricule,
     nir: nirParId.get(s.id) ?? null,
   }));
-  const texteVide = textesPages.every((t) => !t.trim());
+  let bulletins: Awaited<ReturnType<typeof lireEtAffecterBulletins>> = [];
+  try {
+    let delai: ReturnType<typeof setTimeout> | undefined;
+    bulletins = await Promise.race([
+      lireEtAffecterBulletins(contenu, pourApparier, dossier?.siret ?? null),
+      new Promise<typeof bulletins>((resolve) => {
+        delai = setTimeout(() => resolve([]), 20000);
+      }),
+    ]);
+    if (delai) clearTimeout(delai);
+  } catch (e) {
+    console.error("[bulletins/upload] lecture PDF impossible:", e);
+  }
+  const texteVide = bulletins.length === 0 || bulletins.every((b) => !b.aDuTexte);
   let parMatricule = false;
-  let repris = false;
   let segments = texteVide
-    ? segmentsUnePageChacun(nbPages)
-    : detecterSegments(textesPages, pourApparier);
+    ? segmentsUnePageChacun(bulletins.length || nbPages)
+    : bulletins.map(segmentDepuisBulletin);
   if (texteVide) {
     segments = segments.map((s, i) => ({
       ...s,
@@ -125,12 +89,6 @@ export async function analyserBulletinDepose(opts: {
       texteApercu: pourApparier[i] ? "Ordre des matricules" : "",
     }));
     parMatricule = true;
-  } else if (segments.length > 0 && segments.every((s) => !s.salarieId)) {
-    const report = await reporterAppariement(admin, dossierId, uploadId, nbPages);
-    if (report && report.length > 0) {
-      segments = report;
-      repris = true;
-    }
   }
 
   if (segments.length > 0) {
@@ -179,19 +137,15 @@ export async function analyserBulletinDepose(opts: {
   const nonApparies = segments.filter((s) => !s.salarieId).length;
   await notifier({
     userIds: [userId],
-    titre: repris
-      ? "Découpage repris sur le dépôt précédent"
-      : parMatricule
-        ? "Découpage prêt, ordre des matricules"
-        : "Découpage des bulletins terminé",
-    corps: repris
-      ? `${segments.length} bulletin(s) repris sur un dépôt du même nombre de pages. Contrôlez les noms avant de publier.`
-      : parMatricule
-        ? `Les pages n'ont pas été lues. La première page est proposée au plus petit matricule, puis les suivants.${
-            nonApparies > 0 ? ` ${nonApparies} page(s) restent sans salarié.` : ""
-          } Contrôlez avant de publier.`
-        : nonApparies > 0
-        ? `${segments.length} bulletin(s) détecté(s), ${nonApparies} à affecter.`
+    titre: parMatricule
+      ? "Découpage prêt, ordre des matricules"
+      : "Découpage des bulletins terminé",
+    corps: parMatricule
+      ? `Les pages n'ont pas été lues. La première page est proposée au plus petit matricule, puis les suivants.${
+          nonApparies > 0 ? ` ${nonApparies} page(s) restent sans salarié.` : ""
+        } Contrôlez avant de publier.`
+      : nonApparies > 0
+        ? `${segments.length} bulletin(s) lu(s), ${nonApparies} à affecter manuellement.`
         : `${segments.length} bulletin(s) détecté(s). Vous pouvez contrôler puis publier.`,
     lien: `/cabinet/bulletins/uploads/${uploadId}`,
     email: false,

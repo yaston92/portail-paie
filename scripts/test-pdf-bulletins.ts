@@ -12,7 +12,16 @@ import {
   extrairePages,
   extraireSoldeCp,
   extraireTextesPages,
+  type GlypheBulletin,
+  type PagePositionnee,
 } from "../src/lib/pdf-bulletins";
+import {
+  affecterBulletin,
+  lettresEncoreDoublees,
+  parserPageBulletin,
+  reduireSiDoublon,
+  segmentDepuisBulletin,
+} from "../src/lib/parser-bulletin";
 import type { Salarie } from "../src/lib/types";
 
 function salarie(partiel: Partial<Salarie> & Pick<Salarie, "id" | "nom" | "prenom">): Salarie {
@@ -164,6 +173,137 @@ async function main() {
   assert(estEnteteNir("N° S.S."), "en-tête N° S.S.");
   assert(estEnteteNir("N° sécu"), "en-tête N° sécu");
   assert(!estEnteteNir("Date de naissance"), "la naissance n'est pas un NIR");
+
+  const reduit = reduireSiDoublon("MM AADDJJAALL LLaarroouuccii");
+  assert(reduit.reduit && reduit.texte === "M ADJAL Larouci", `lettres doublées réduites (obtenu : ${reduit.texte})`);
+  assert(lettresEncoreDoublees("AADD"), "AADD est encore un doublon");
+  assert(!lettresEncoreDoublees("ADJAL"), "un nom simple n'est pas un doublon");
+
+  function glyphe(str: string, x: number, yHaut: number): GlypheBulletin {
+    return { str, x, y: 842 - yHaut, largeur: str.length * 5, hauteur: 10 };
+  }
+  function pageCegid(extra: GlypheBulletin[] = [], avecCp = true): PagePositionnee {
+    const base = [
+      glyphe("M ADJAL Larouci", 310, 106),
+      glyphe("M ADJAL Larouci", 310.4, 106.3),
+      glyphe("Matricule : 12", 40, 265),
+      glyphe("NoSécu : 186057510804212", 149, 157),
+      glyphe("Siret : 12345678901234", 27, 80),
+      glyphe("Période : Novembre 2026", 40, 40),
+    ];
+    if (avecCp) {
+      base.push(
+        glyphe("CP N-1", 75, 100),
+        glyphe("CP N", 125, 100),
+        glyphe("Acquis :", 24, 112),
+        glyphe("0,00", 85, 112),
+        glyphe("/", 108, 112),
+        glyphe("12.50", 123, 112),
+        glyphe("/", 150, 112),
+        glyphe("Total pris :", 24, 123),
+        glyphe("0.00", 85, 123),
+        glyphe("/", 108, 123),
+        glyphe("0.00", 127, 123),
+        glyphe("/", 150, 123),
+        glyphe("Solde :", 24, 134),
+        glyphe("0.00", 85, 134),
+        glyphe("/", 108, 134),
+        glyphe("12.50", 123, 134),
+        glyphe("/", 150, 134)
+      );
+    }
+    return { largeur: 595, hauteur: 842, glyphes: [...base, ...extra] };
+  }
+
+  const lu = affecterBulletin(
+    parserPageBulletin(pageCegid(), 1),
+    [
+      salarie({ id: "autre", nom: "ADJAL", prenom: "Karim", matricule: "12" }),
+      salarie({ id: "larouci", nom: "ADJAL", prenom: "Larouci", matricule: "99" }),
+    ],
+    "99999999999999"
+  );
+  assert(lu.nom === "ADJAL" && lu.prenom === "Larouci", `nom lu (obtenu : ${lu.nom} ${lu.prenom})`);
+  assert(lu.salarieId === "larouci", "le prénom départage deux salariés du même nom");
+  assert(lu.nir === "186057510804212", "NIR lu");
+  assert(lu.matricule === "12", "matricule lu");
+  assert(lu.periode === "Novembre 2026", "période lue");
+  assert(lu.cp?.n1.acquis === 0 && lu.cp.n.acquis === 12.5, "CP N-1 puis CP N");
+  assert(lu.cp?.n.solde === 12.5 && lu.cp.n1.solde === 0, "soldes CP lus");
+  assert(lu.erreurs.length === 0, `aucune erreur (obtenu : ${lu.erreurs.join(", ")})`);
+  const seg = segmentDepuisBulletin(lu);
+  assert(seg.pageDebut === 1 && seg.pageFin === 1, "une page = un bulletin");
+  assert(seg.cpAcquis === 12.5 && seg.cpRestant === 12.5, "totaux CP calculés");
+  assert(seg.cpAcquisN1 === 0 && seg.cpPris === 0, "les zéros lus sont conservés");
+
+  const sansCp = affecterBulletin(parserPageBulletin(pageCegid([], false), 2), [], null);
+  assert(sansCp.cp === null, "compteur CP absent : null");
+  assert(sansCp.statut.includes("pas de compteur CP"), "statut sans compteur");
+  assert(segmentDepuisBulletin(sansCp).cpAcquis === null, "aucun zéro inventé sans compteur");
+  assert(sansCp.salarieId === null && sansCp.statut.includes("à affecter"), "sans correspondance : manuel");
+
+  const parNirCegid = affecterBulletin(parserPageBulletin(pageCegid(), 1), [
+    salarie({ id: "par-nir", nom: "AUTRE", prenom: "Personne", matricule: null }),
+  ].map((s) => ({ ...s, nir: "1 86 05 75 108 042 12" })), "00000000000000");
+  assert(parNirCegid.salarieId === "par-nir", "NIR exact avant le nom");
+
+  const parMat = affecterBulletin(
+    parserPageBulletin(pageCegid(), 1),
+    [salarie({ id: "par-mat", nom: "AUTRE", prenom: "Personne", matricule: "0012" })],
+    "123 456 789 01234"
+  );
+  assert(parMat.salarieId === "par-mat", "matricule + SIRET de l'employeur");
+
+  const mauvaisSiret = affecterBulletin(
+    parserPageBulletin(pageCegid(), 1),
+    [salarie({ id: "par-mat", nom: "AUTRE", prenom: "Personne", matricule: "12" })],
+    "11111111111111"
+  );
+  assert(mauvaisSiret.salarieId === null, "matricule seul, SIRET différent : pas d'affectation");
+
+  const double = parserPageBulletin(
+    {
+      largeur: 595,
+      hauteur: 842,
+      glyphes: [glyphe("MM AADDJJAALL LLaarroouuccii", 320, 110)],
+    },
+    3
+  );
+  assert(double.nom === "ADJAL" && double.prenom === "Larouci", "nom encore doublé dans la chaîne");
+  assert(double.erreurs.length === 0, "la réduction a réussi");
+
+  const rate = parserPageBulletin(
+    { largeur: 595, hauteur: 842, glyphes: [glyphe("M AADD Jean", 320, 110)] },
+    4
+  );
+  assert(rate.erreurs.some((e) => e.includes("double")), "doublon restant signalé");
+
+  const fauxSolde = parserPageBulletin(
+    {
+      largeur: 595,
+      hauteur: 842,
+      glyphes: [
+        glyphe("Acquis :", 24, 112),
+        glyphe("10.00", 85, 112),
+        glyphe("/", 108, 112),
+        glyphe("2.00", 123, 112),
+        glyphe("/", 150, 112),
+        glyphe("Total pris :", 24, 123),
+        glyphe("1.00", 85, 123),
+        glyphe("/", 108, 123),
+        glyphe("0.00", 127, 123),
+        glyphe("/", 150, 123),
+        glyphe("Solde :", 24, 134),
+        glyphe("8.00", 85, 134),
+        glyphe("/", 108, 134),
+        glyphe("2.00", 123, 134),
+        glyphe("/", 150, 134),
+      ],
+    },
+    5
+  );
+  assert(fauxSolde.cp?.n1.solde === 8, "le solde lu n'est pas recalculé");
+  assert(fauxSolde.erreurs.some((e) => e.includes("CP N-1")), "écart de solde signalé");
 
   console.log(process.exitCode === 1 ? "\nDes tests ont échoué." : "\nTous les tests passent.");
 }

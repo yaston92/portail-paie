@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { telechargerFichier } from "@/lib/storage";
-import { extraireSoldeCp, extraireTextesPages } from "@/lib/pdf-bulletins";
+import { extraireSoldeCp, extraireTextesPages, lirePagesPositionnees } from "@/lib/pdf-bulletins";
+import { parserPageBulletin } from "@/lib/parser-bulletin";
 import type { SoldeCp } from "@/lib/types";
 
 /**
@@ -81,8 +82,41 @@ export async function synchroniserSoldeDepuisDernierBulletin(
     return (existant as SoldeCp) ?? null;
   }
 
-  const textes = await extraireTextesPages(pdf);
-  const cp = extraireSoldeCp(textes.join("\n"));
+  const pages = await lirePagesPositionnees(pdf);
+  const lu = pages[0] ? parserPageBulletin(pages[0], 1) : null;
+  const reconnu = Boolean(lu && (lu.nom || lu.matricule || lu.nir || lu.cp));
+  const cp = reconnu
+    ? lu?.cp
+      ? {
+          acquis:
+            lu.cp.n1.acquis != null || lu.cp.n.acquis != null
+              ? Math.round(((lu.cp.n1.acquis ?? 0) + (lu.cp.n.acquis ?? 0)) * 100) / 100
+              : null,
+          pris:
+            lu.cp.n1.pris != null || lu.cp.n.pris != null
+              ? Math.round(((lu.cp.n1.pris ?? 0) + (lu.cp.n.pris ?? 0)) * 100) / 100
+              : null,
+          restant:
+            lu.cp.n1.solde != null || lu.cp.n.solde != null
+              ? Math.round(((lu.cp.n1.solde ?? 0) + (lu.cp.n.solde ?? 0)) * 100) / 100
+              : null,
+          acquis_n1: lu.cp.n1.acquis,
+          acquis_n: lu.cp.n.acquis,
+          pris_n1: lu.cp.n1.pris,
+          pris_n: lu.cp.n.pris,
+          solde_n1: lu.cp.n1.solde,
+          solde_n: lu.cp.n.solde,
+        }
+      : null
+    : extraireSoldeCp((await extraireTextesPages(pdf)).join("\n"));
+  if (!cp) {
+    const { data: existant } = await admin
+      .from("soldes_cp")
+      .select("*")
+      .eq("salarie_id", salarieId)
+      .maybeSingle();
+    return (existant as SoldeCp) ?? null;
+  }
   if (
     cp.acquis === null &&
     cp.pris === null &&

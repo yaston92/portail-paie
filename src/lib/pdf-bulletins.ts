@@ -255,6 +255,98 @@ async function lireTexteSelectionnable(pdf: Buffer): Promise<string[]> {
   return Array.from({ length: Math.max(doc.getPageCount(), 1) }, () => "");
 }
 
+/** Glyphe tel que pdfjs le place sur la page. y est mesuré depuis le bas. */
+export interface GlypheBulletin {
+  str: string;
+  x: number;
+  y: number;
+  largeur: number;
+  hauteur: number;
+}
+
+export interface PagePositionnee {
+  largeur: number;
+  hauteur: number;
+  glyphes: GlypheBulletin[];
+}
+
+function glyphesDepuisItems(items: unknown[]): GlypheBulletin[] {
+  const glyphes: GlypheBulletin[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== "object" || !("str" in item)) continue;
+    const it = item as {
+      str: string;
+      transform?: number[];
+      width?: number;
+      height?: number;
+    };
+    if (!it.str) continue;
+    glyphes.push({
+      str: it.str,
+      x: it.transform?.[4] ?? 0,
+      y: it.transform?.[5] ?? 0,
+      largeur: typeof it.width === "number" ? it.width : 0,
+      hauteur: typeof it.height === "number" ? it.height : 0,
+    });
+  }
+  return glyphes;
+}
+
+/**
+ * Une page = ses glyphes avec coordonnées. Deux essais de polices, comme la
+ * lecture texte, puis un tableau vide si le PDF n'a pas de texte sélectionnable.
+ */
+export async function lirePagesPositionnees(pdf: Buffer): Promise<PagePositionnee[]> {
+  pdf = normaliserPdf(pdf);
+  if (!estPdfValide(pdf)) return [];
+  await assurerMoteurPdf();
+
+  const essais: Record<string, unknown>[] = [
+    {
+      useSystemFonts: true,
+      standardFontDataUrl: standardFontsUrl(),
+      useWorkerFetch: false,
+      isEvalSupported: false,
+      verbosity: 0,
+    },
+    {
+      useSystemFonts: false,
+      disableFontFace: true,
+      useWorkerFetch: false,
+      isEvalSupported: false,
+      verbosity: 0,
+    },
+  ];
+
+  for (const options of essais) {
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const loadingTask = pdfjs.getDocument({
+      data: octetsPdf(pdf),
+      ...options,
+    } as Parameters<typeof pdfjs.getDocument>[0]);
+    try {
+      const doc = await loadingTask.promise;
+      const pages: PagePositionnee[] = [];
+      for (let i = 1; i <= doc.numPages; i++) {
+        const page = await doc.getPage(i);
+        const vue = page.getViewport({ scale: 1 });
+        const contenu = await page.getTextContent({ includeMarkedContent: false });
+        pages.push({
+          largeur: vue.width,
+          hauteur: vue.height,
+          glyphes: glyphesDepuisItems(contenu.items),
+        });
+      }
+      if (pages.some((p) => p.glyphes.some((g) => g.str.trim()))) return pages;
+    } catch (e) {
+      console.error("[pdf] glyphes illisibles:", e);
+    } finally {
+      await loadingTask.destroy().catch(() => undefined);
+    }
+  }
+  return [];
+}
+
 function matriculeCanonique(matricule: string): string {
   const brut = matricule.trim().toUpperCase();
   if (/^[0-9]+$/.test(brut)) return String(parseInt(brut, 10));
