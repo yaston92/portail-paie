@@ -15,15 +15,23 @@ async function lireReponse(res: Response): Promise<{
   id?: string;
   chemin?: string;
   token?: string;
+  remplaces?: number;
 }> {
   const json = (await res.json().catch(() => null)) as {
     error?: unknown;
     id?: string;
     chemin?: string;
     token?: string;
+    remplaces?: number;
   } | null;
   const error = typeof json?.error === "string" ? json.error : undefined;
-  return { error, id: json?.id, chemin: json?.chemin, token: json?.token };
+  return {
+    error,
+    id: json?.id,
+    chemin: json?.chemin,
+    token: json?.token,
+    remplaces: json?.remplaces,
+  };
 }
 
 interface DossierOption {
@@ -119,7 +127,9 @@ export function BulletinsUploadForm({
       }
       depotId = null;
       toastSuccess(
-        "PDF reçu. Le découpage continue : vous pouvez naviguer. Une notification arrivera."
+        demarre.remplaces
+          ? "PDF reçu. Le dépôt déjà présent sur ce mois a été remplacé. Le découpage continue."
+          : "PDF reçu. Le découpage continue : vous pouvez naviguer. Une notification arrivera."
       );
       router.refresh();
     } catch (err) {

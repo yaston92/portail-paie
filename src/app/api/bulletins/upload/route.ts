@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getApiProfile, cabinetPeutAccederDossier } from "@/lib/auth";
 import { planifierDecoupage } from "@/lib/depot-bulletin";
+import { remplacerBulletinsDuMois } from "@/lib/remplacer-bulletins-mois";
 import { refuserSansDroit } from "@/lib/droits-serveur";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { uploaderFichier } from "@/lib/storage";
@@ -75,7 +76,8 @@ export async function POST(request: Request) {
   await uploaderFichier("bulletins", chemin, contenu, "application/pdf");
   await admin.from("bulletin_uploads").update({ chemin }).eq("id", upload.id);
 
+  const remplaces = await remplacerBulletinsDuMois(admin, dossierId, mois, upload.id);
   planifierDecoupage({ admin, uploadId: upload.id, contenu });
 
-  return NextResponse.json({ ok: true, id: upload.id, en_cours: true });
+  return NextResponse.json({ ok: true, id: upload.id, en_cours: true, remplaces });
 }

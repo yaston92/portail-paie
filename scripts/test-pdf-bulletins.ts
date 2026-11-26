@@ -6,7 +6,7 @@
  * et l'extraction des soldes de CP.
  */
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { nirCanonique, racineNir } from "../src/lib/format";
+import { estEnteteNir, nirCanonique, racineNir } from "../src/lib/format";
 import {
   detecterSegments,
   extrairePages,
@@ -160,6 +160,10 @@ async function main() {
   assert(racineNir("186052A12345612") === "186052A123456", "NIR corse 2A");
   assert(nirCanonique("12") === null, "NIR trop court rejeté");
   assert(nirCanonique("186057510804212.0") === "186057510804212", "NIR Excel terminé par .0");
+  assert(nirCanonique("1,86E+14") === null, "NIR scientifique trop court rejeté");
+  assert(estEnteteNir("N° S.S."), "en-tête N° S.S.");
+  assert(estEnteteNir("N° sécu"), "en-tête N° sécu");
+  assert(!estEnteteNir("Date de naissance"), "la naissance n'est pas un NIR");
 
   console.log(process.exitCode === 1 ? "\nDes tests ont échoué." : "\nTous les tests passent.");
 }

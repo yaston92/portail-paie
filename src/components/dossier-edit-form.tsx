@@ -20,6 +20,7 @@ export function DossierEditForm({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [suppression, setSuppression] = useState(false);
   const [archive, setArchive] = useState(dossier.archive);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -42,6 +43,29 @@ export function DossierEditForm({
         toastError("Échec de l'enregistrement");
       }
     });
+  }
+
+  async function supprimer() {
+    const ok = window.confirm(
+      `Supprimer le dossier ${dossier.sigle} et toutes ses données (salariés, bulletins, congés) ? Cette action est définitive.`
+    );
+    if (!ok) return;
+    setSuppression(true);
+    try {
+      const res = await fetch(`/api/dossiers/${dossier.id}/supprimer`, { method: "POST" });
+      const json = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toastError(json?.error ?? "La suppression a échoué.");
+        setSuppression(false);
+        return;
+      }
+      toastSuccess("Dossier supprimé");
+      router.push("/cabinet/dossiers");
+      router.refresh();
+    } catch {
+      toastError("La suppression a échoué.");
+      setSuppression(false);
+    }
   }
 
   return (
@@ -95,9 +119,14 @@ export function DossierEditForm({
         />
         Dossier archivé
       </label>
-      <Button type="submit" variant="secondary" disabled={pending}>
-        {pending ? "Enregistrement…" : "Enregistrer"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant="secondary" disabled={pending || suppression}>
+          {pending ? "Enregistrement…" : "Enregistrer"}
+        </Button>
+        <Button type="button" variant="danger" disabled={pending || suppression} onClick={() => void supprimer()}>
+          {suppression ? "Suppression…" : "Supprimer le dossier"}
+        </Button>
+      </div>
     </form>
   );
 }

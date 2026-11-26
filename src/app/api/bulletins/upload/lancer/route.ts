@@ -8,6 +8,7 @@ import {
 } from "@/lib/depot-bulletin";
 import { refuserSansDroit } from "@/lib/droits-serveur";
 import { estPdfValide, normaliserPdf } from "@/lib/pdf-bulletins";
+import { remplacerBulletinsDuMois } from "@/lib/remplacer-bulletins-mois";
 import { supprimerFichiers, telechargerFichier, uploaderFichier } from "@/lib/storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -98,7 +99,8 @@ export async function POST(request: Request) {
     await uploaderFichier("bulletins", chemin, contenu, "application/pdf");
   }
 
+  const remplaces = await remplacerBulletinsDuMois(admin, dossierId, mois, id);
   planifierDecoupage({ admin, uploadId: id, contenu });
 
-  return NextResponse.json({ ok: true, id, en_cours: true });
+  return NextResponse.json({ ok: true, id, en_cours: true, remplaces });
 }

@@ -113,12 +113,19 @@ export async function analyserBulletinDepose(opts: {
     nir: nirParId.get(s.id) ?? null,
   }));
   const texteVide = textesPages.every((t) => !t.trim());
-  let segments =
-    texteVide && nbPages > 1
-      ? segmentsUnePageChacun(nbPages)
-      : detecterSegments(textesPages, pourApparier);
+  let parMatricule = false;
   let repris = false;
-  if (segments.length > 0 && segments.every((s) => !s.salarieId)) {
+  let segments = texteVide
+    ? segmentsUnePageChacun(nbPages)
+    : detecterSegments(textesPages, pourApparier);
+  if (texteVide) {
+    segments = segments.map((s, i) => ({
+      ...s,
+      salarieId: pourApparier[i]?.id ?? null,
+      texteApercu: pourApparier[i] ? "Ordre des matricules" : "",
+    }));
+    parMatricule = true;
+  } else if (segments.length > 0 && segments.every((s) => !s.salarieId)) {
     const report = await reporterAppariement(admin, dossierId, uploadId, nbPages);
     if (report && report.length > 0) {
       segments = report;
@@ -174,13 +181,15 @@ export async function analyserBulletinDepose(opts: {
     userIds: [userId],
     titre: repris
       ? "Découpage repris sur le dépôt précédent"
-      : texteVide
-        ? "Découpage prêt, noms à affecter"
+      : parMatricule
+        ? "Découpage prêt, ordre des matricules"
         : "Découpage des bulletins terminé",
     corps: repris
       ? `${segments.length} bulletin(s) repris sur un dépôt du même nombre de pages. Contrôlez les noms avant de publier.`
-      : texteVide
-        ? "Les noms n'ont pas été lus. Chaque page est proposée comme un bulletin : affectez le salarié, puis publiez."
+      : parMatricule
+        ? `Les pages n'ont pas été lues. La première page est proposée au plus petit matricule, puis les suivants.${
+            nonApparies > 0 ? ` ${nonApparies} page(s) restent sans salarié.` : ""
+          } Contrôlez avant de publier.`
         : nonApparies > 0
         ? `${segments.length} bulletin(s) détecté(s), ${nonApparies} à affecter.`
         : `${segments.length} bulletin(s) détecté(s). Vous pouvez contrôler puis publier.`,

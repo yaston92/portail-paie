@@ -4,7 +4,7 @@ import { getApiProfile, cabinetPeutAccederDossier } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { chiffrer } from "@/lib/crypto";
 import { journaliser } from "@/lib/audit";
-import { nirCanonique } from "@/lib/format";
+import { estEnteteNir, nirCanonique } from "@/lib/format";
 import { refuserSansDroit } from "@/lib/droits-serveur";
 import { estContrat } from "@/lib/types";
 
@@ -121,23 +121,12 @@ export async function POST(request: Request) {
         nom: trouverColonne(["nom de famille", "nom"], 2),
         prenom: trouverColonne(["prenom"], 3),
         email: trouverColonne(["email", "e mail", "mail", "courriel"], 4),
-        nir: trouverColonne(
-          [
-            "nir",
-            "nss",
-            "n ss",
-            "numero ss",
-            "numero de ss",
-            "securite sociale",
-            "numero de securite",
-            "n securite",
-            "insee",
-            "secu",
-            "no ss",
-            "num ss",
-          ],
-          5
-        ),
+        nir: (() => {
+          for (let i = 0; i < titres.length; i++) {
+            if (estEnteteNir(titres[i] ?? "")) return i + 1;
+          }
+          return 5;
+        })(),
         date: trouverColonne(["date d entree", "date entree", "entree"], 6),
         contrat: trouverColonne(["type de contrat", "contrat"], 7),
         duree: trouverColonne(["duree hebdo", "duree", "horaire"], 8),
@@ -183,12 +172,50 @@ export async function POST(request: Request) {
     ]),
   };
 
+  function lireNirCellule(row: ExcelJS.Row, index: number): string {
+    if (index < 1) return "";
+    const cell = row.getCell(index);
+    const candidats = [celluleTexte(row, index), (cell.text ?? "").trim(), valeurTexte(cell.value)];
+    for (const candidat of candidats) {
+      const nir = candidat ? nirCanonique(candidat) : null;
+      if (nir) return nir;
+    }
+    return "";
+  }
+
+  function nirDeLaLigne(row: ExcelJS.Row): string {
+    const depuisColonne = lireNirCellule(row, col.nir);
+    if (depuisColonne) return depuisColonne;
+    const largeur = Math.max(row.cellCount, titres.length, 12);
+    for (let c = 1; c <= largeur; c++) {
+      if (c === col.nir) continue;
+      const trouve = lireNirCellule(row, c);
+      if (trouve) return trouve;
+    }
+    return "";
+  }
+
   function lireNombre(row: ExcelJS.Row, index: number | null): number | null {
     if (!index) return null;
     const brut = celluleTexte(row, index).replace(/\s/g, "").replace(",", ".");
     if (!brut) return null;
     const n = Number(brut);
     return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+  }
+
+  const { data: dejaLa } = await admin
+    .from("salaries")
+    .select("id, nom, prenom, matricule")
+    .eq("dossier_id", dossierId);
+  const presents = (dejaLa ?? []) as {
+    id: string;
+    nom: string;
+    prenom: string;
+    matricule: string | null;
+  }[];
+
+  function memeMatricule(a: string, b: string): boolean {
+    return a.trim().localeCompare(b.trim(), "fr", { numeric: true, sensitivity: "base" }) === 0;
   }
 
   for (let i = 2; i <= feuille.rowCount; i++) {
@@ -201,12 +228,15 @@ export async function POST(request: Request) {
       erreurs.push(`Ligne ${i} : nom ou prénom manquant.`);
       continue;
     }
-    const nirBrut = celluleTexte(row, col.nir);
-    const nir = nirBrut ? nirCanonique(nirBrut) : "";
-    if (nirBrut && !nir) {
-      erreurs.push(`Ligne ${i} (${nom} ${prenom}) : numéro de sécurité sociale non reconnu.`);
-      continue;
-    }
+    const nir = nirDeLaLigne(row);
+    const matricule = celluleTexte(row, col.matricule) || null;
+    const deja = matricule
+      ? presents.find((s) => s.matricule && memeMatricule(s.matricule, matricule))
+      : presents.find(
+          (s) =>
+            s.nom.trim().toUpperCase() === nom.toUpperCase() &&
+            s.prenom.trim().toLowerCase() === prenom.trim().toLowerCase()
+        );
     const contratBrut = celluleTexte(row, col.contrat)
       .toLowerCase()
       .normalize("NFD")
@@ -219,36 +249,50 @@ export async function POST(request: Request) {
     const dureeHebdo = parseFloat(celluleTexte(row, col.duree).replace(",", "."));
     const dateEntree = celluleTexte(row, col.date);
 
-    const { data: salarie, error } = await admin
-      .from("salaries")
-      .insert({
-        dossier_id: dossierId,
-        matricule: celluleTexte(row, col.matricule) || null,
+    let salarieId = deja?.id ?? null;
+    if (!salarieId) {
+      const { data: salarie, error } = await admin
+        .from("salaries")
+        .insert({
+          dossier_id: dossierId,
+          matricule,
+          nom: nom.toUpperCase(),
+          prenom,
+          email: celluleTexte(row, col.email) || null,
+          date_entree: /^\d{4}-\d{2}-\d{2}$/.test(dateEntree) ? dateEntree : null,
+          type_contrat: contrat,
+          duree_hebdo: Number.isFinite(dureeHebdo) ? dureeHebdo : null,
+          poste: celluleTexte(row, col.poste) || null,
+        })
+        .select("id")
+        .single();
+      if (error || !salarie) {
+        erreurs.push(`Ligne ${i} (${nom} ${prenom}) : ${error?.message ?? "échec"}`);
+        continue;
+      }
+      salarieId = salarie.id;
+      presents.push({
+        id: salarie.id,
         nom: nom.toUpperCase(),
         prenom,
-        email: celluleTexte(row, col.email) || null,
-        date_entree: /^\d{4}-\d{2}-\d{2}$/.test(dateEntree) ? dateEntree : null,
-        type_contrat: contrat,
-        duree_hebdo: Number.isFinite(dureeHebdo) ? dureeHebdo : null,
-        poste: celluleTexte(row, col.poste) || null,
-      })
-      .select("id")
-      .single();
-
-    if (error || !salarie) {
-      erreurs.push(`Ligne ${i} (${nom} ${prenom}) : ${error?.message ?? "échec"}`);
-      continue;
-    }
-    if (nir) {
-      const { error: nirError } = await admin.from("salaries_sensibles").insert({
-        salarie_id: salarie.id,
-        nir_chiffre: chiffrer(nir),
+        matricule,
       });
+    }
+    if (!salarieId) continue;
+    if (nir) {
+      const { error: nirError } = await admin.from("salaries_sensibles").upsert(
+        {
+          salarie_id: salarieId,
+          nir_chiffre: chiffrer(nir),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "salarie_id" }
+      );
       if (nirError) {
         erreurs.push(`Ligne ${i} (${nom} ${prenom}) : numéro de sécurité sociale non enregistré.`);
       }
     }
-    const soldeErreur = await enregistrerSoldes(admin, dossierId, salarie.id, row, colCp, lireNombre);
+    const soldeErreur = await enregistrerSoldes(admin, dossierId, salarieId, row, colCp, lireNombre);
     if (soldeErreur) {
       erreurs.push(`Ligne ${i} (${nom} ${prenom}) : ${soldeErreur}`);
     } else if (aDesCp(row, colCp, lireNombre)) {

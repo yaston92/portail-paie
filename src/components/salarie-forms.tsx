@@ -310,7 +310,8 @@ export function ImportExcelForm({ dossierId }: { dossierId: string }) {
         d&apos;entrée (AAAA-MM-JJ), Contrat (CDI, CDD ou apprentissage), Durée hebdo, Poste,
         CP N acquis, CP N pris, CP N solde, CP N-1 acquis, CP N-1 pris, CP N-1 solde.
         Si le solde est vide, il est calculé : acquis moins pris. Le numéro de
-        sécurité sociale peut contenir des espaces.
+        sécurité sociale (NIR, N° SS, N° sécu) peut contenir des espaces. Un
+        salarié déjà présent, même matricule, reçoit son numéro.
       </p>
       {erreur && <Alert variant="error">{erreur}</Alert>}
       {resultat && (

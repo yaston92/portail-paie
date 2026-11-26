@@ -211,15 +211,38 @@ export function estPresentSurMois(
  */
 export function nirCanonique(nir: string): string | null {
   let s = nir.trim().toUpperCase().replace(/[\s\u00a0\u202f]/g, "");
-  if (/^[0-9]+([.,][0-9]+)?E\+?[0-9]+$/i.test(s)) {
-    const n = Number(s.replace(",", "."));
-    if (Number.isFinite(n)) s = Math.round(n).toFixed(0);
+  const sci = s.match(/^([0-9]+)(?:[.,]([0-9]+))?E\+?([0-9]+)$/i);
+  if (sci) {
+    const chiffres = `${sci[1] ?? ""}${sci[2] ?? ""}`;
+    const exp = Number(sci[3]);
+    const zeros = exp - (sci[2] ?? "").length;
+    // Une notation trop courte inventerait des zéros : on refuse plutôt qu'un mauvais NIR.
+    if (!Number.isFinite(exp) || zeros < 0 || chiffres.length < 13) return null;
+    s = chiffres + "0".repeat(zeros);
+  } else {
+    s = s.replace(/[.,]0+$/, "");
+    s = s.replace(/[\s.\u00a0\u202f\-/]/g, "").replace(/[^0-9AB]/g, "");
   }
-  s = s.replace(/[.,]0+$/, "");
-  s = s.replace(/[\s.\u00a0\u202f\-/]/g, "").replace(/[^0-9AB]/g, "");
   if (/^[123478][0-9]{12}([0-9]{2})?$/.test(s)) return s;
   if (/^[12][0-9]{4}2[AB][0-9]{6}([0-9]{2})?$/.test(s)) return s;
   return null;
+}
+
+/** En-tête Excel d'un numéro de sécurité sociale (NIR, N° S.S., N° sécu…). */
+export function estEnteteNir(entete: string): boolean {
+  const h = entete
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!h) return false;
+  if (h.includes("securite") || h.includes("secu") || h.includes("insee") || h.includes("nss")) {
+    return true;
+  }
+  const tokens = h.split(" ").filter(Boolean);
+  if (tokens.some((t) => t === "nir" || t === "nss" || t === "ss" || t === "secu")) return true;
+  return /^(n|no|num|numero) s s$/.test(h);
 }
 
 /** Les 13 premiers caractères, clé exclue : c'est eux qui identifient la personne. */
