@@ -17,9 +17,7 @@ import {
 } from "../src/lib/pdf-bulletins";
 import {
   affecterBulletin,
-  lettresEncoreDoublees,
   parserPageBulletin,
-  reduireSiDoublon,
   segmentDepuisBulletin,
 } from "../src/lib/parser-bulletin";
 import type { Salarie } from "../src/lib/types";
@@ -174,16 +172,12 @@ async function main() {
   assert(estEnteteNir("N° sécu"), "en-tête N° sécu");
   assert(!estEnteteNir("Date de naissance"), "la naissance n'est pas un NIR");
 
-  const reduit = reduireSiDoublon("MM AADDJJAALL LLaarroouuccii");
-  assert(reduit.reduit && reduit.texte === "M ADJAL Larouci", `lettres doublées réduites (obtenu : ${reduit.texte})`);
-  assert(lettresEncoreDoublees("AADD"), "AADD est encore un doublon");
-  assert(!lettresEncoreDoublees("ADJAL"), "un nom simple n'est pas un doublon");
-
   function glyphe(str: string, x: number, yHaut: number): GlypheBulletin {
     return { str, x, y: 842 - yHaut, largeur: str.length * 5, hauteur: 10 };
   }
   function pageCegid(extra: GlypheBulletin[] = [], avecCp = true): PagePositionnee {
     const base = [
+      glyphe("BULLETIN DE SALAIRE", 40, 30),
       glyphe("M ADJAL Larouci", 310, 106),
       glyphe("M ADJAL Larouci", 310.4, 106.3),
       glyphe("Matricule : 12", 40, 265),
@@ -230,6 +224,7 @@ async function main() {
   assert(lu.periode === "Novembre 2026", "période lue");
   assert(lu.cp?.n1.acquis === 0 && lu.cp.n.acquis === 12.5, "CP N-1 puis CP N");
   assert(lu.cp?.n.solde === 12.5 && lu.cp.n1.solde === 0, "soldes CP lus");
+  assert(lu.statut === "ok", `statut ok (obtenu : ${lu.statut})`);
   assert(lu.erreurs.length === 0, `aucune erreur (obtenu : ${lu.erreurs.join(", ")})`);
   const seg = segmentDepuisBulletin(lu);
   assert(seg.pageDebut === 1 && seg.pageFin === 1, "une page = un bulletin");
@@ -240,7 +235,10 @@ async function main() {
   assert(sansCp.cp === null, "compteur CP absent : null");
   assert(sansCp.statut.includes("pas de compteur CP"), "statut sans compteur");
   assert(segmentDepuisBulletin(sansCp).cpAcquis === null, "aucun zéro inventé sans compteur");
-  assert(sansCp.salarieId === null && sansCp.statut.includes("à affecter"), "sans correspondance : manuel");
+  assert(
+    sansCp.salarieId === null && segmentDepuisBulletin(sansCp).texteApercu.includes("à affecter"),
+    "sans correspondance : manuel"
+  );
 
   const parNirCegid = affecterBulletin(parserPageBulletin(pageCegid(), 1), [
     salarie({ id: "par-nir", nom: "AUTRE", prenom: "Personne", matricule: null }),
@@ -249,7 +247,7 @@ async function main() {
 
   const parMat = affecterBulletin(
     parserPageBulletin(pageCegid(), 1),
-    [salarie({ id: "par-mat", nom: "AUTRE", prenom: "Personne", matricule: "0012" })],
+    [salarie({ id: "par-mat", nom: "AUTRE", prenom: "Personne", matricule: "12" })],
     "123 456 789 01234"
   );
   assert(parMat.salarieId === "par-mat", "matricule + SIRET de l'employeur");
@@ -261,28 +259,78 @@ async function main() {
   );
   assert(mauvaisSiret.salarieId === null, "matricule seul, SIRET différent : pas d'affectation");
 
-  const double = parserPageBulletin(
+  const particule = parserPageBulletin(
     {
       largeur: 595,
       hauteur: 842,
-      glyphes: [glyphe("MM AADDJJAALL LLaarroouuccii", 320, 110)],
+      glyphes: [
+        glyphe("BULLETIN DE SALAIRE", 40, 30),
+        glyphe("M. de BONNEVAL Jean", 320, 110),
+      ],
     },
     3
   );
-  assert(double.nom === "ADJAL" && double.prenom === "Larouci", "nom encore doublé dans la chaîne");
-  assert(double.erreurs.length === 0, "la réduction a réussi");
+  assert(
+    particule.nom === "de BONNEVAL" && particule.prenom === "Jean",
+    `particule lue (obtenu : ${particule.nom} ${particule.prenom})`
+  );
 
-  const rate = parserPageBulletin(
-    { largeur: 595, hauteur: 842, glyphes: [glyphe("M AADD Jean", 320, 110)] },
+  const monsieur = parserPageBulletin(
+    {
+      largeur: 595,
+      hauteur: 842,
+      glyphes: [
+        glyphe("BULLETIN DE SALAIRE", 40, 30),
+        glyphe("MR MARTIN Paul", 320, 110),
+      ],
+    },
     4
   );
-  assert(rate.erreurs.some((e) => e.includes("double")), "doublon restant signalé");
+  assert(monsieur.nom === "MARTIN" && monsieur.prenom === "Paul", "civilité MR lue");
+
+  const rate = parserPageBulletin(
+    {
+      largeur: 595,
+      hauteur: 842,
+      glyphes: [
+        glyphe("BULLETIN DE SALAIRE", 40, 30),
+        glyphe("M AADD Jean", 320, 110),
+      ],
+    },
+    5
+  );
+  assert(rate.erreurs.some((e) => e.includes("doubl")), "doublon restant signalé");
+  assert(rate.statut === "erreur", "un doublon passe le statut en erreur");
+
+  const ignoree = parserPageBulletin(
+    { largeur: 595, hauteur: 842, glyphes: [glyphe("Page de garde", 40, 40)] },
+    6
+  );
+  assert(ignoree.ignoree && ignoree.nom === null, "une page sans titre n'est pas un bulletin");
+
+  const espaces = parserPageBulletin(
+    {
+      largeur: 595,
+      hauteur: 842,
+      glyphes: [
+        glyphe("BULLETIN DE SALAIRE", 40, 30),
+        glyphe("Acquis :", 24, 112),
+        glyphe("1 234,50", 85, 112),
+        glyphe("/", 140, 112),
+        glyphe("2,00", 160, 112),
+        glyphe("/", 190, 112),
+      ],
+    },
+    7
+  );
+  assert(espaces.cp?.n1.acquis === 1234.5 && espaces.cp.n.acquis === 2, "nombres CP avec espace");
 
   const fauxSolde = parserPageBulletin(
     {
       largeur: 595,
       hauteur: 842,
       glyphes: [
+        glyphe("BULLETIN DE SALAIRE", 40, 30),
         glyphe("Acquis :", 24, 112),
         glyphe("10.00", 85, 112),
         glyphe("/", 108, 112),

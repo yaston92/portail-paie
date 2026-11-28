@@ -81,7 +81,7 @@ export async function analyserBulletinDepose(opts: {
   let parMatricule = false;
   let segments = texteVide
     ? segmentsUnePageChacun(bulletins.length || nbPages)
-    : bulletins.map(segmentDepuisBulletin);
+    : bulletins.filter((b) => !b.ignoree).map(segmentDepuisBulletin);
   if (texteVide) {
     segments = segments.map((s, i) => ({
       ...s,
