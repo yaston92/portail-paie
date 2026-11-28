@@ -270,7 +270,9 @@ export function ImportExcelForm({ dossierId }: { dossierId: string }) {
   const [resultat, setResultat] = useState<{
     importes: number;
     soldes?: number;
+    nir?: number;
     erreurs: string[];
+    avertissements?: string[];
   } | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -296,8 +298,10 @@ export function ImportExcelForm({ dossierId }: { dossierId: string }) {
     setResultat(json);
     toastSuccess(
       `${json.importes} salarié(s) importé(s)${
-        json.soldes ? `, ${json.soldes} solde(s) de CP` : ""
-      }${json.erreurs?.length ? ` : ${json.erreurs.length} erreur(s)` : ""}`
+        json.nir ? `, ${json.nir} numéro(s) de sécurité sociale` : ""
+      }${json.soldes ? `, ${json.soldes} solde(s) de CP` : ""}${
+        json.erreurs?.length ? ` : ${json.erreurs.length} erreur(s)` : ""
+      }`
     );
     router.refresh();
   }
@@ -305,19 +309,34 @@ export function ImportExcelForm({ dossierId }: { dossierId: string }) {
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
       <p className="text-xs text-gray-500">
-        Format .xlsx, ligne 1 = en-têtes. Colonnes reconnues : Matricule, Nom,
-        Prénom, Email, NIR (ou N° SS, numéro de sécurité sociale), Date
-        d&apos;entrée (AAAA-MM-JJ), Contrat (CDI, CDD ou apprentissage), Durée hebdo, Poste,
-        CP N acquis, CP N pris, CP N solde, CP N-1 acquis, CP N-1 pris, CP N-1 solde.
-        Si le solde est vide, il est calculé : acquis moins pris. Le numéro de
-        sécurité sociale (NIR, N° SS, N° sécu) peut contenir des espaces. Un
-        salarié déjà présent, même matricule, reçoit son numéro.
+        Format .xlsx. Les titres sont reconnus sans tenir compte des majuscules,
+        des accents ni de la ponctuation : Matricule, Nom, Prénom, Email, NIR
+        (N° SS, NoSécu, numéro de sécurité sociale…), Date d&apos;entrée, Contrat,
+        Durée hebdo, Poste, CP N acquis, CP N pris, CP N solde, CP N-1 acquis,
+        CP N-1 pris, CP N-1 solde. Une cellule NIR vide laisse le numéro vide.
+        Une clé incorrecte est importée avec l&apos;avertissement « NIR à vérifier ».
+        Les formules Excel sont lues par leur résultat. Un salarié déjà présent,
+        même matricule, reçoit son numéro.
       </p>
       {erreur && <Alert variant="error">{erreur}</Alert>}
       {resultat && (
-        <Alert variant={resultat.erreurs.length > 0 ? "warning" : "success"}>
+        <Alert
+          variant={
+            resultat.erreurs.length > 0 || (resultat.avertissements?.length ?? 0) > 0
+              ? "warning"
+              : "success"
+          }
+        >
           {resultat.importes} salarié(s) importé(s)
+          {resultat.nir ? `, ${resultat.nir} numéro(s) de sécurité sociale` : ""}
           {resultat.soldes ? `, ${resultat.soldes} solde(s) de CP enregistré(s)` : ""}.
+          {resultat.avertissements && resultat.avertissements.length > 0 && (
+            <ul className="list-disc ml-5 mt-1">
+              {resultat.avertissements.map((e, i) => (
+                <li key={`a-${i}`}>{e}</li>
+              ))}
+            </ul>
+          )}
           {resultat.erreurs.length > 0 && (
             <ul className="list-disc ml-5 mt-1">
               {resultat.erreurs.map((e, i) => (

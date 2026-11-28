@@ -6,7 +6,7 @@
  * et l'extraction des soldes de CP.
  */
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { estEnteteNir, nirCanonique, racineNir } from "../src/lib/format";
+import { cleNir, estEnteteNir, nirCanonique, normaliserNir, racineNir } from "../src/lib/format";
 import {
   detecterSegments,
   extrairePages,
@@ -170,7 +170,25 @@ async function main() {
   assert(nirCanonique("1,86E+14") === null, "NIR scientifique trop court rejeté");
   assert(estEnteteNir("N° S.S."), "en-tête N° S.S.");
   assert(estEnteteNir("N° sécu"), "en-tête N° sécu");
+  assert(estEnteteNir("N.I.R"), "en-tête N.I.R");
+  assert(estEnteteNir("NoSécu"), "en-tête NoSécu");
+  assert(estEnteteNir("Numéro de sécurité sociale"), "en-tête numéro de sécurité sociale");
   assert(!estEnteteNir("Date de naissance"), "la naissance n'est pas un NIR");
+  const racineNirTest = "1051278621331";
+  const cle = cleNir(racineNirTest);
+  assert(cle != null, "clé calculable");
+  const nirJuste = `${racineNirTest}${String(cle).padStart(2, "0")}`;
+  assert(normaliserNir(nirJuste).nir === nirJuste && normaliserNir(nirJuste).avertissement === null, "NIR avec clé juste");
+  const nirFaux = `${racineNirTest}00`;
+  assert(
+    normaliserNir(nirFaux).nir === nirFaux && normaliserNir(nirFaux).avertissement === "NIR à vérifier",
+    "clé fausse importée avec avertissement"
+  );
+  assert(normaliserNir("").nir === null && normaliserNir("   ").avertissement === null, "NIR vide");
+  assert(normaliserNir("105127862133173").nir === "105127862133173", "exemple texte de 15 chiffres");
+  const corse = "186052A123456";
+  const nirCorse = `${corse}${String(cleNir(corse)).padStart(2, "0")}`;
+  assert(normaliserNir(nirCorse).avertissement === null, "clé corse 2A");
 
   function glyphe(str: string, x: number, yHaut: number): GlypheBulletin {
     return { str, x, y: 842 - yHaut, largeur: str.length * 5, hauteur: 10 };

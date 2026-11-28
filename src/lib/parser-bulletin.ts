@@ -232,7 +232,7 @@ export function trouverSalarie(
     const siretPage = chiffres(bulletin.siret);
     const r = unique(
       salaries.filter((s) => {
-        if (String(s.matricule ?? "") !== bulletin.matricule) return false;
+        if ((s.matricule ?? "").trim() !== (bulletin.matricule ?? "").trim()) return false;
         const siret = chiffres(s.siret ?? siretEmployeur);
         return siret.length === 14 && siret === siretPage;
       })

@@ -4,7 +4,16 @@ import { getApiProfile, cabinetPeutAccederDossier } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { chiffrer } from "@/lib/crypto";
 import { journaliser } from "@/lib/audit";
-import { estEnteteNir, nirCanonique } from "@/lib/format";
+import { normaliserNir } from "@/lib/format";
+import {
+  colonneNir,
+  ligneEntete,
+  lireCellule,
+  lireNombreCellule,
+  lireTitres,
+  nettoyerMatricule,
+  trouverColonne,
+} from "@/lib/import-excel";
 import { refuserSansDroit } from "@/lib/droits-serveur";
 import { estContrat } from "@/lib/types";
 
@@ -55,89 +64,48 @@ export async function POST(request: Request) {
   const admin = createAdminClient();
   let importes = 0;
   let soldes = 0;
+  let nirImportes = 0;
   const erreurs: string[] = [];
+  const avertissements: string[] = [];
 
-  function valeurTexte(val: ExcelJS.CellValue): string {
-    if (val === null || val === undefined) return "";
-    if (val instanceof Date) return val.toISOString().slice(0, 10);
-    if (typeof val === "number") {
-      if (!Number.isFinite(val)) return "";
-      if (Math.abs(val) >= 1e10) return Math.round(val).toFixed(0);
-      return Number.isInteger(val) ? String(val) : String(val);
-    }
-    if (typeof val === "object") {
-      if ("richText" in val && Array.isArray(val.richText)) {
-        return val.richText.map((part) => part.text ?? "").join("").trim();
-      }
-      if ("result" in val && val.result !== undefined && val.result !== null) {
-        return valeurTexte(val.result as ExcelJS.CellValue);
-      }
-      if ("text" in val && val.text != null) return String(val.text).trim();
-    }
-    const texte = String(val).trim();
-    return texte === "[object Object]" ? "" : texte;
+  const enteteIndex = ligneEntete(feuille);
+  const titres = lireTitres(feuille.getRow(enteteIndex), 40);
+  const aUnEntete = titres.some(
+    (h) => h === "nom" || h.startsWith("nom ") || h === "prenom" || h === "matricule" || h.includes("securite")
+  );
+
+  function celluleTexte(row: ExcelJS.Row, index: number | null): string {
+    if (!index) return "";
+    return lireCellule(row.getCell(index)).texte;
   }
 
-  function celluleTexte(row: ExcelJS.Row, index: number): string {
-    const cell = row.getCell(index);
-    const depuisValeur = valeurTexte(cell.value);
-    const affiche = (cell.text ?? "").trim();
-    if (!depuisValeur) return affiche;
-    if (/E\+?[0-9]+$/i.test(affiche) && /[0-9]/.test(depuisValeur)) return depuisValeur;
-    if (affiche && nirCanonique(affiche) && !nirCanonique(depuisValeur)) return affiche;
-    return depuisValeur;
-  }
-
-  function normEntete(valeur: string): string {
-    return valeur
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim();
-  }
-
-  const entetes = feuille.getRow(1);
-  const titres: string[] = [];
-  for (let c = 1; c <= Math.max(entetes.cellCount, 20); c++) {
-    titres.push(normEntete(celluleTexte(entetes, c)));
-  }
-
-  function trouverColonne(alias: string[], defaut: number): number {
-    for (let i = 0; i < titres.length; i++) {
-      const h = titres[i];
-      if (!h) continue;
-      if (alias.some((a) => (a.length < 8 ? h === a : h === a || h.includes(a)))) {
-        return i + 1;
-      }
-    }
-    return defaut;
-  }
-
-  const aUnEntete = titres.some((h) => h === "nom" || h.startsWith("nom ") || h.includes("securite") || h === "nir");
   const col = aUnEntete
     ? {
-        matricule: trouverColonne(["matricule"], 1),
-        nom: trouverColonne(["nom de famille", "nom"], 2),
-        prenom: trouverColonne(["prenom"], 3),
-        email: trouverColonne(["email", "e mail", "mail", "courriel"], 4),
-        nir: (() => {
-          for (let i = 0; i < titres.length; i++) {
-            if (estEnteteNir(titres[i] ?? "")) return i + 1;
-          }
-          return 5;
-        })(),
-        date: trouverColonne(["date d entree", "date entree", "entree"], 6),
-        contrat: trouverColonne(["type de contrat", "contrat"], 7),
-        duree: trouverColonne(["duree hebdo", "duree", "horaire"], 8),
-        poste: trouverColonne(["poste", "emploi", "fonction"], 9),
+        matricule: trouverColonne(titres, ["matricule"], 1),
+        nom: trouverColonne(titres, ["nom de famille", "nom"], 2),
+        prenom: trouverColonne(titres, ["prenom"], 3),
+        email: trouverColonne(titres, ["email", "e mail", "mail", "courriel"], 4),
+        nir: colonneNir(titres),
+        date: trouverColonne(titres, ["date d entree", "date entree", "entree"], 6),
+        contrat: trouverColonne(titres, ["type de contrat", "contrat"], 7),
+        duree: trouverColonne(titres, ["duree hebdo", "duree", "horaire"], 8),
+        poste: trouverColonne(titres, ["poste", "emploi", "fonction"], 9),
       }
-    : { matricule: 1, nom: 2, prenom: 3, email: 4, nir: 5, date: 6, contrat: 7, duree: 8, poste: 9 };
+    : {
+        matricule: 1,
+        nom: 2,
+        prenom: 3,
+        email: 4,
+        nir: colonneNir(titres) ?? 5,
+        date: 6,
+        contrat: 7,
+        duree: 8,
+        poste: 9,
+      };
 
   function colonneExacte(alias: string[]): number | null {
     for (let i = 0; i < titres.length; i++) {
-      const h = titres[i];
-      if (h && alias.includes(h)) return i + 1;
+      if (titres[i] && alias.includes(titres[i])) return i + 1;
     }
     return null;
   }
@@ -145,7 +113,7 @@ export async function POST(request: Request) {
   const colCp = {
     acquisN: colonneExacte(["cp n acquis", "cp acquis n", "acquis n", "conges n acquis"]),
     prisN: colonneExacte(["cp n pris", "cp pris n", "pris n", "conges n pris"]),
-    soldeN: colonneExacte(["cp n solde", "cp solde n", "solde n", "conges n solde"]),
+    soldeN: colonneExacte(["cp n solde", "cp solde n", "solde n", "conges n solde", "solde cp"]),
     acquisN1: colonneExacte([
       "cp n 1 acquis",
       "cp n1 acquis",
@@ -172,35 +140,32 @@ export async function POST(request: Request) {
     ]),
   };
 
-  function lireNirCellule(row: ExcelJS.Row, index: number): string {
-    if (index < 1) return "";
-    const cell = row.getCell(index);
-    const candidats = [celluleTexte(row, index), (cell.text ?? "").trim(), valeurTexte(cell.value)];
-    for (const candidat of candidats) {
-      const nir = candidat ? nirCanonique(candidat) : null;
-      if (nir) return nir;
+  function lireNir(row: ExcelJS.Row, ligne: number): { nir: string | null; avertissement: string | null } {
+    const index = col.nir;
+    if (!index) return { nir: null, avertissement: null };
+    const lu = lireCellule(row.getCell(index));
+    if (lu.formuleSansCache && !lu.texte) {
+      return { nir: null, avertissement: `Ligne ${ligne} : NIR, formule sans valeur calculée.` };
     }
-    return "";
-  }
-
-  function nirDeLaLigne(row: ExcelJS.Row): string {
-    const depuisColonne = lireNirCellule(row, col.nir);
-    if (depuisColonne) return depuisColonne;
-    const largeur = Math.max(row.cellCount, titres.length, 12);
-    for (let c = 1; c <= largeur; c++) {
-      if (c === col.nir) continue;
-      const trouve = lireNirCellule(row, c);
-      if (trouve) return trouve;
+    const resultat = normaliserNir(lu.texte);
+    if (!lu.texte) return { nir: null, avertissement: null };
+    if (!resultat.nir) {
+      return {
+        nir: null,
+        avertissement: `Ligne ${ligne} : NIR non reconnu (${lu.texte.length} caractères lus).`,
+      };
     }
-    return "";
+    if (resultat.avertissement) {
+      return { nir: resultat.nir, avertissement: `Ligne ${ligne} : ${resultat.avertissement}.` };
+    }
+    return { nir: resultat.nir, avertissement: null };
   }
 
   function lireNombre(row: ExcelJS.Row, index: number | null): number | null {
     if (!index) return null;
-    const brut = celluleTexte(row, index).replace(/\s/g, "").replace(",", ".");
-    if (!brut) return null;
-    const n = Number(brut);
-    return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+    const lu = lireCellule(row.getCell(index));
+    if (lu.formuleSansCache && !lu.texte) return null;
+    return lireNombreCellule(row.getCell(index));
   }
 
   const { data: dejaLa } = await admin
@@ -214,11 +179,15 @@ export async function POST(request: Request) {
     matricule: string | null;
   }[];
 
+  if (aUnEntete && !col.nir) {
+    avertissements.push("Colonne NIR introuvable : aucun numéro de sécurité sociale n'a été lu.");
+  }
+
   function memeMatricule(a: string, b: string): boolean {
     return a.trim().localeCompare(b.trim(), "fr", { numeric: true, sensitivity: "base" }) === 0;
   }
 
-  for (let i = 2; i <= feuille.rowCount; i++) {
+  for (let i = enteteIndex + 1; i <= feuille.rowCount; i++) {
     const row = feuille.getRow(i);
     const nom = celluleTexte(row, col.nom);
     const prenom = celluleTexte(row, col.prenom);
@@ -228,8 +197,17 @@ export async function POST(request: Request) {
       erreurs.push(`Ligne ${i} : nom ou prénom manquant.`);
       continue;
     }
-    const nir = nirDeLaLigne(row);
-    const matricule = celluleTexte(row, col.matricule) || null;
+    const lectureNir = lireNir(row, i);
+    const nir = lectureNir.nir;
+    if (lectureNir.avertissement) {
+      if (lectureNir.avertissement.includes("à vérifier")) avertissements.push(lectureNir.avertissement);
+      else erreurs.push(lectureNir.avertissement);
+    }
+    const matricule = nettoyerMatricule(celluleTexte(row, col.matricule));
+    const dureeLu = col.duree ? lireCellule(row.getCell(col.duree)) : null;
+    if (dureeLu?.formuleSansCache && !dureeLu.texte) {
+      avertissements.push(`Ligne ${i} : durée hebdo, formule sans valeur calculée.`);
+    }
     const deja = matricule
       ? presents.find((s) => s.matricule && memeMatricule(s.matricule, matricule))
       : presents.find(
@@ -246,7 +224,7 @@ export async function POST(request: Request) {
       : contratBrut.includes("apprentissage")
         ? "apprentissage"
         : null;
-    const dureeHebdo = parseFloat(celluleTexte(row, col.duree).replace(",", "."));
+    const dureeHebdo = lireNombre(row, col.duree);
     const dateEntree = celluleTexte(row, col.date);
 
     let salarieId = deja?.id ?? null;
@@ -261,7 +239,7 @@ export async function POST(request: Request) {
           email: celluleTexte(row, col.email) || null,
           date_entree: /^\d{4}-\d{2}-\d{2}$/.test(dateEntree) ? dateEntree : null,
           type_contrat: contrat,
-          duree_hebdo: Number.isFinite(dureeHebdo) ? dureeHebdo : null,
+          duree_hebdo: dureeHebdo,
           poste: celluleTexte(row, col.poste) || null,
         })
         .select("id")
@@ -277,6 +255,9 @@ export async function POST(request: Request) {
         prenom,
         matricule,
       });
+    } else if (matricule && (deja?.matricule ?? "").trim() !== matricule) {
+      await admin.from("salaries").update({ matricule }).eq("id", salarieId);
+      if (deja) deja.matricule = matricule;
     }
     if (!salarieId) continue;
     if (nir) {
@@ -290,6 +271,16 @@ export async function POST(request: Request) {
       );
       if (nirError) {
         erreurs.push(`Ligne ${i} (${nom} ${prenom}) : numéro de sécurité sociale non enregistré.`);
+      } else {
+        nirImportes++;
+      }
+    }
+    for (const index of Object.values(colCp)) {
+      if (!index) continue;
+      const lu = lireCellule(row.getCell(index));
+      if (lu.formuleSansCache && !lu.texte) {
+        avertissements.push(`Ligne ${i} : solde de CP, formule sans valeur calculée.`);
+        break;
       }
     }
     const soldeErreur = await enregistrerSoldes(admin, dossierId, salarieId, row, colCp, lireNombre);
@@ -307,10 +298,10 @@ export async function POST(request: Request) {
     cibleType: "dossier",
     cibleId: dossierId,
     dossierId,
-    details: { importes, soldes, erreurs: erreurs.length },
+    details: { importes, soldes, nir: nirImportes, erreurs: erreurs.length, avertissements: avertissements.length },
   });
 
-  return NextResponse.json({ ok: true, importes, soldes, erreurs });
+  return NextResponse.json({ ok: true, importes, soldes, nir: nirImportes, erreurs, avertissements });
 }
 
 function aDesCp(

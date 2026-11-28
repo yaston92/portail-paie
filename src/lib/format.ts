@@ -203,43 +203,94 @@ export function estPresentSurMois(
   return true;
 }
 
-/**
- * NIR canonique : 13 caractères (ou 15 avec la clé), chiffres,
- * ou département corse 2A / 2B. Accepte les espaces, points, tirets
- * et la notation scientifique qu'Excel produit sur un grand nombre.
- * Retourne null si le format n'est pas reconnu.
- */
-export function nirCanonique(nir: string): string | null {
-  let s = nir.trim().toUpperCase().replace(/[\s\u00a0\u202f]/g, "");
-  const sci = s.match(/^([0-9]+)(?:[.,]([0-9]+))?E\+?([0-9]+)$/i);
-  if (sci) {
-    const chiffres = `${sci[1] ?? ""}${sci[2] ?? ""}`;
-    const exp = Number(sci[3]);
-    const zeros = exp - (sci[2] ?? "").length;
-    // Une notation trop courte inventerait des zéros : on refuse plutôt qu'un mauvais NIR.
-    if (!Number.isFinite(exp) || zeros < 0 || chiffres.length < 13) return null;
-    s = chiffres + "0".repeat(zeros);
-  } else {
-    s = s.replace(/[.,]0+$/, "");
-    s = s.replace(/[\s.\u00a0\u202f\-/]/g, "").replace(/[^0-9AB]/g, "");
-  }
-  if (/^[123478][0-9]{12}([0-9]{2})?$/.test(s)) return s;
-  if (/^[12][0-9]{4}2[AB][0-9]{6}([0-9]{2})?$/.test(s)) return s;
-  return null;
-}
-
-/** En-tête Excel d'un numéro de sécurité sociale (NIR, N° S.S., N° sécu…). */
-export function estEnteteNir(entete: string): boolean {
-  const h = entete
+/** En-tête Excel : minuscules, sans accent, ponctuation et espaces unifiés. */
+export function normaliserEntete(entete: string): string {
+  return entete
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
-  if (!h) return false;
-  if (h.includes("securite") || h.includes("secu") || h.includes("insee") || h.includes("nss")) {
-    return true;
+}
+
+/** Clé NIR : 97 − (les 13 caractères mod 97). 2A vaut 19, 2B vaut 18. */
+export function cleNir(racine13: string): number | null {
+  const racine = racine13.toUpperCase();
+  if (racine.length !== 13) return null;
+  const dep = racine.slice(5, 7);
+  const numerique =
+    dep === "2A"
+      ? `${racine.slice(0, 5)}19${racine.slice(7)}`
+      : dep === "2B"
+        ? `${racine.slice(0, 5)}18${racine.slice(7)}`
+        : racine;
+  if (!/^\d+$/.test(numerique)) return null;
+  return 97 - Number(BigInt(numerique) % BigInt(97));
+}
+
+/**
+ * NIR lu dans une cellule : 13 caractères, ou 15 avec la clé.
+ * Une clé fausse ne bloque pas : le numéro est gardé avec un avertissement.
+ * Une cellule vide donne null, sans avertissement.
+ */
+export function normaliserNir(brut: string): { nir: string | null; avertissement: string | null } {
+  if (!brut || !brut.trim()) return { nir: null, avertissement: null };
+  let s = brut.trim().toUpperCase().replace(/[\s\u00a0\u202f]/g, "");
+  const sci = s.match(/^([0-9]+)(?:[.,]([0-9]+))?E\+?([0-9]+)$/i);
+  if (sci) {
+    const chiffres = `${sci[1] ?? ""}${sci[2] ?? ""}`;
+    const exp = Number(sci[3]);
+    const zeros = exp - (sci[2] ?? "").length;
+    if (!Number.isFinite(exp) || zeros < 0 || chiffres.length < 13) {
+      return { nir: null, avertissement: "NIR non reconnu" };
+    }
+    s = chiffres + "0".repeat(zeros);
+  } else {
+    s = s.replace(/[.,]0+$/, "");
+    s = s.replace(/[\s.\u00a0\u202f\-/]/g, "").replace(/[^0-9AB]/g, "");
   }
+  const forme =
+    /^[123478][0-9]{12}([0-9]{2})?$/.test(s) || /^[12][0-9]{4}2[AB][0-9]{6}([0-9]{2})?$/.test(s);
+  if (!forme) return { nir: null, avertissement: "NIR non reconnu" };
+  if (s.length === 15) {
+    const cle = cleNir(s.slice(0, 13));
+    if (cle == null || cle !== Number(s.slice(13))) {
+      return { nir: s, avertissement: "NIR à vérifier" };
+    }
+  }
+  return { nir: s, avertissement: null };
+}
+
+/**
+ * NIR canonique : 13 caractères (ou 15 avec la clé), chiffres,
+ * ou département corse 2A / 2B. Accepte les espaces, points, tirets
+ * et la notation scientifique qu'Excel produit sur un grand nombre.
+ * Retourne null si le format n'est pas reconnu. Une clé fausse est conservée.
+ */
+export function nirCanonique(nir: string): string | null {
+  return normaliserNir(nir).nir;
+}
+
+/** En-tête Excel d'un numéro de sécurité sociale (NIR, N° S.S., N° sécu, N.I.R…). */
+export function estEnteteNir(entete: string): boolean {
+  const h = normaliserEntete(entete);
+  if (!h) return false;
+  const compact = h.replace(/ /g, "");
+  const compacts = new Set([
+    "nir",
+    "nss",
+    "noss",
+    "nosecu",
+    "numsecu",
+    "numerosecu",
+    "insee",
+    "securitesociale",
+    "numerodesecuritesociale",
+    "numsecuritesociale",
+    "nossociale",
+  ]);
+  if (compacts.has(compact)) return true;
+  if (h.includes("securite sociale") || h.includes("secu") || h.includes("insee")) return true;
   const tokens = h.split(" ").filter(Boolean);
   if (tokens.some((t) => t === "nir" || t === "nss" || t === "ss" || t === "secu")) return true;
   return /^(n|no|num|numero) s s$/.test(h);
