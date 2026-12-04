@@ -7,7 +7,8 @@ import { journaliser } from "@/lib/audit";
 import { destinatairesClient, notifier } from "@/lib/notify";
 import { PDFDocument } from "pdf-lib";
 import { telechargerFichier, uploaderFichier } from "@/lib/storage";
-import { moisLabel, nomFichierBulletin } from "@/lib/format";
+import { enregistrerCharges, lireChargesEnregistrees, normaliserCharges } from "@/lib/charges";
+import { moisLabel, moisVersParam, nomFichierBulletin, texteChargesPrelevement } from "@/lib/format";
 import type { BulletinSegment, BulletinUpload, Salarie } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -22,7 +23,7 @@ export const maxDuration = 120;
  * - notifie le client et chaque salarié disposant d'un compte
  */
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const profile = await getApiProfile(["admin_cabinet", "collaborateur"]);
@@ -45,6 +46,29 @@ export async function POST(
   const upload = uploadData as BulletinUpload;
   if (upload.statut === "publie") {
     return NextResponse.json({ error: "Déjà publié." }, { status: 400 });
+  }
+
+  let corps: {
+    charges?: {
+      montant?: unknown;
+      periodicite?: unknown;
+      montantTrimestre?: unknown;
+    };
+  } = {};
+  if (request.headers.get("content-type")?.includes("application/json")) {
+    try {
+      const texte = await request.text();
+      if (texte.trim()) corps = JSON.parse(texte) as typeof corps;
+    } catch {
+      return NextResponse.json(
+        { error: "Le montant des charges n'est pas valide." },
+        { status: 400 }
+      );
+    }
+  }
+  const lu = normaliserCharges(corps.charges);
+  if (!lu.ok) {
+    return NextResponse.json({ error: lu.erreur }, { status: 400 });
   }
 
   const admin = createAdminClient();
@@ -248,6 +272,19 @@ export async function POST(
       .in("statut", ["ouverte", "envoyee", "cloturee_identique", "bulletins_envoyes"]);
   }
 
+  let chargesAnnoncees = lu.charges;
+  if (chargesAnnoncees) {
+    const sauve = await enregistrerCharges(upload.dossier_id, upload.mois, chargesAnnoncees);
+    if (!sauve.ok) {
+      return NextResponse.json(
+        { error: "Bulletins publiés, mais les charges n'ont pas été enregistrées." },
+        { status: sauve.statut }
+      );
+    }
+  } else {
+    chargesAnnoncees = await lireChargesEnregistrees(upload.dossier_id, upload.mois);
+  }
+
   await journaliser({
     userId: profile.id,
     action: "publication_bulletins",
@@ -263,10 +300,14 @@ export async function POST(
     notifier({
       userIds: clientIds,
       titre: `Les bulletins de paie de ${libelleMois} sont arrivés`,
-      corps: envoiDiffere
-        ? `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). Ouvrez-les, puis validez pour les envoyer aux salariés.`
-        : `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). Ouvrez votre espace pour les consulter.`,
-      lien: "/client/bulletins",
+      corps: `${
+        envoiDiffere
+          ? `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). Ouvrez-les, puis validez pour les envoyer aux salariés.`
+          : `Les bulletins de paie de ${libelleMois} sont arrivés : ${segments.length} bulletin(s). Ouvrez votre espace pour les consulter.`
+      }${
+        chargesAnnoncees ? `\n\n${texteChargesPrelevement(chargesAnnoncees)}` : ""
+      }`,
+      lien: `/client/bulletins/${moisVersParam(upload.mois)}`,
       libelleLien: "Voir les bulletins",
     }),
     ...salariesNotifiables.map((salarie) => {
@@ -283,7 +324,11 @@ export async function POST(
     }),
   ]);
 
-  return NextResponse.json({ ok: true, publies: segments.length });
+  return NextResponse.json({
+    ok: true,
+    publies: segments.length,
+    enAttenteClient: envoiDiffere,
+  });
 }
 
 function nombre(valeur: number | null | undefined): number | null {

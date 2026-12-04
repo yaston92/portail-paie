@@ -9,7 +9,7 @@ import {
   totauxAbsences,
 } from "@/lib/campagne";
 import { journaliser } from "@/lib/audit";
-import { formaterHeuresMinutes, moisFichier, moisLabel } from "@/lib/format";
+import { formaterHeuresCentiemes, moisFichier, moisLabel } from "@/lib/format";
 import { composerNoteAvecSortie } from "@/lib/sortie";
 import { NATURE_LABELS, type Absence, type AbsenceNature, type Campagne } from "@/lib/types";
 
@@ -113,13 +113,13 @@ export async function GET(
             ? "Rien à signaler"
             : "Non saisi";
 
-    feuille.addRow([
+    const ligne = feuille.addRow([
       salarie.matricule ?? "",
       salarie.nom,
       salarie.prenom,
       modeLabel,
       saisie?.mode === "net" ? Number(saisie.net_montant) : "",
-      saisie?.heures_supp ? formaterHeuresMinutes(Number(saisie.heures_supp)) : "",
+      saisie?.heures_supp ? formaterHeuresCentiemes(Number(saisie.heures_supp)) : "",
       ...NATURES.flatMap((n) => {
         const t = totaux.get(n);
         return [t?.jours ?? "", t?.heures ?? ""];
@@ -127,6 +127,8 @@ export async function GET(
       formaterDetailJoursAbsences(absencesSaisie),
       composerNoteAvecSortie(saisie?.note, salarie),
     ]);
+    const netCell = ligne.getCell(5);
+    if (typeof netCell.value === "number") netCell.numFmt = "#,##0.00";
   }
 
   feuille.columns.forEach((col, index) => {

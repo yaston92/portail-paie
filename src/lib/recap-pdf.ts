@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { moisLabel, formatDate, formaterHeuresMinutes } from "@/lib/format";
+import { moisLabel, formatDate, formaterHeuresCentiemes } from "@/lib/format";
 import { composerNoteAvecSortie, texteNoteSortie } from "@/lib/sortie";
 import { NATURE_LABELS, type Absence, type SaisieVariables, type Salarie } from "@/lib/types";
 import { formaterDetailJoursAbsences, formaterPlagesJours, totauxAbsences } from "@/lib/campagne";
@@ -30,6 +30,17 @@ function sanitizePdfText(texte: string): string {
 
 function formatNombrePdf(n: number): string {
   return sanitizePdfText(n.toLocaleString("fr-FR"));
+}
+
+/** Euros avec les centimes, toujours deux chiffres. Indépendant de la locale du serveur. */
+function formatEurosPdf(n: number): string {
+  if (!Number.isFinite(n)) return "-";
+  const signe = n < 0 ? "-" : "";
+  const cents = Math.round(Math.abs(n) * 100);
+  const euros = Math.floor(cents / 100);
+  const reste = String(cents % 100).padStart(2, "0");
+  const groupes = String(euros).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return `${signe}${groupes},${reste}`;
 }
 
 /** Génère le récapitulatif PDF d'une campagne de variables de paie. */
@@ -156,13 +167,13 @@ export async function genererRecapPdf(params: RecapParams): Promise<Uint8Array> 
         ligne("Rien à signaler.", { retrait: 12 });
       } else if (saisie.mode === "net") {
         ligne(
-          `Remuneration nette a verser : ${formatNombrePdf(Number(saisie.net_montant))} EUR`,
+          `Remuneration nette a verser : ${formatEurosPdf(Number(saisie.net_montant))} EUR`,
           { retrait: 12 }
         );
       } else {
         if (saisie.heures_supp) {
           ligne(
-            `Heures supplémentaires : ${formaterHeuresMinutes(Number(saisie.heures_supp))}`,
+            `Heures supplémentaires : ${formaterHeuresCentiemes(Number(saisie.heures_supp))}`,
             { retrait: 12 }
           );
         }

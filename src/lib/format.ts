@@ -104,6 +104,18 @@ export function formatDateCourte(date: string | null | undefined): string {
   });
 }
 
+export function texteChargesPrelevement(charges: {
+  montant: number;
+  periodicite: "mois" | "trimestre";
+  montantTrimestre?: number | null;
+}): string {
+  const montant = formatMontant(charges.montant);
+  if (charges.periodicite === "trimestre") {
+    return `${montant} seront prélevés (URSSAF, retraite, prévoyance, mutuelle). Paiement trimestriel, total du trimestre : ${formatMontant(charges.montantTrimestre)}.`;
+  }
+  return `${montant} seront prélevés ce mois-ci (URSSAF, retraite, prévoyance, mutuelle).`;
+}
+
 export function formatMontant(montant: number | null | undefined): string {
   if (montant === null || montant === undefined) return "-";
   return montant.toLocaleString("fr-FR", {
@@ -159,7 +171,7 @@ export function parseNombreFr(valeur: string): number | null {
   return Math.round(n * 100) / 100;
 }
 
-/** 2.5 → « 2 h 30 min ». */
+/** 2.5 → « 2 h 30 min ». Pour la saisie, pas pour le récap collaborateur. */
 export function formaterHeuresMinutes(heures: number): string {
   if (!Number.isFinite(heures) || heures <= 0) return "0 h";
   const total = Math.round(heures * 60);
@@ -168,6 +180,14 @@ export function formaterHeuresMinutes(heures: number): string {
   if (m === 0) return `${h} h`;
   if (h === 0) return `${m} min`;
   return `${h} h ${String(m).padStart(2, "0")} min`;
+}
+
+/** 9 h 30, stockées 9.5, → « 9.5 h ». Le récap collaborateur est en centièmes. */
+export function formaterHeuresCentiemes(heures: number): string {
+  if (!Number.isFinite(heures) || heures <= 0) return "0 h";
+  const n = Math.round(heures * 100) / 100;
+  const texte = n.toFixed(2).replace(/\.?0+$/, "");
+  return `${texte} h`;
 }
 
 export function nombreVersSaisieFr(n: number | null | undefined): string {

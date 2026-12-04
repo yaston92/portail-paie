@@ -5,7 +5,13 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Alert, Button, Input, Label, Textarea } from "@/components/ui";
 import { CalendrierAbsences } from "@/components/calendrier-absences";
-import { lireHeuresMinutes, partiesHeures, salarieSuivantBoucle } from "@/lib/format";
+import {
+  lireHeuresMinutes,
+  nombreVersSaisieFr,
+  parseNombreFr,
+  partiesHeures,
+  salarieSuivantBoucle,
+} from "@/lib/format";
 import { toastError, toastSuccess } from "@/lib/toast";
 import type { Absence, SaisieMode, SaisieVariables } from "@/lib/types";
 
@@ -37,9 +43,7 @@ export function SaisieSalarie({
 }: Props) {
   const router = useRouter();
   const [mode, setMode] = useState<SaisieMode | null>(saisie.mode);
-  const [netMontant, setNetMontant] = useState(
-    saisie.net_montant?.toString() ?? ""
-  );
+  const [netMontant, setNetMontant] = useState(nombreVersSaisieFr(saisie.net_montant));
   const initialHeures = partiesHeures(saisie.heures_supp);
   const [heures, setHeures] = useState(initialHeures.heures);
   const [minutes, setMinutes] = useState(initialHeures.minutes);
@@ -53,7 +57,8 @@ export function SaisieSalarie({
       setMessage("Choisissez une option, ou écrivez une note.");
       return;
     }
-    if (mode === "net" && !(parseFloat(netMontant) > 0)) {
+    const net = mode === "net" ? parseNombreFr(netMontant) : null;
+    if (mode === "net" && !(net != null && net > 0)) {
       setEtat("erreur");
       setMessage("Indiquez la rémunération nette à verser.");
       return;
@@ -82,7 +87,7 @@ export function SaisieSalarie({
         mode
           ? {
               mode,
-              net_montant: mode === "net" ? parseFloat(netMontant) : null,
+              net_montant: net,
               heures_supp: mode === "variables" ? heuresSupp : null,
               note: note.trim() || null,
               updated_at: new Date().toISOString(),
@@ -157,9 +162,9 @@ export function SaisieSalarie({
         <div className="max-w-xs">
           <Label>Rémunération nette à verser (€) *</Label>
           <Input
-            type="number"
-            step="0.01"
-            min="0"
+            type="text"
+            inputMode="decimal"
+            placeholder="0,00"
             value={netMontant}
             onChange={(e) => setNetMontant(e.target.value)}
             disabled={disabled}

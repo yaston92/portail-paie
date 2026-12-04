@@ -4,8 +4,15 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Alert, Badge, Button, Select, TableWrap, Td, Th } from "@/components/ui";
+import { nombreVersSaisieFr, parseNombreFr, texteChargesPrelevement } from "@/lib/format";
 import { toastError, toastSuccess } from "@/lib/toast";
 import type { BulletinSegment } from "@/lib/types";
+
+export interface ChargesAnnoncees {
+  montant: number;
+  periodicite: "mois" | "trimestre";
+  montantTrimestre: number | null;
+}
 
 interface SalarieOption {
   id: string;
@@ -22,6 +29,7 @@ interface Props {
   nbPages: number;
   /** False : consultation du découpage, sans correction ni publication. */
   peutModifier?: boolean;
+  charges?: ChargesAnnoncees | null;
 }
 
 function couverture(segments: BulletinSegment[], nbPages: number) {
@@ -58,6 +66,7 @@ export function SegmentsControle({
   publie,
   nbPages,
   peutModifier = true,
+  charges = null,
 }: Props) {
   const router = useRouter();
   const [segments, setSegments] = useState(initiaux);
@@ -67,6 +76,14 @@ export function SegmentsControle({
   const [erreur, setErreur] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [publication, setPublication] = useState(false);
+  const [enregistrementCharges, setEnregistrementCharges] = useState(false);
+  const [montantSaisi, setMontantSaisi] = useState(
+    charges ? nombreVersSaisieFr(charges.montant) : ""
+  );
+  const [rythme, setRythme] = useState<"mois" | "trimestre">(charges?.periodicite ?? "mois");
+  const [trimestreSaisi, setTrimestreSaisi] = useState(
+    charges?.montantTrimestre != null ? nombreVersSaisieFr(charges.montantTrimestre) : ""
+  );
 
   const nonApparies = segments.filter((s) => !s.salarie_id).length;
   const salariesAssignes = segments.map((s) => s.salarie_id).filter(Boolean);
@@ -216,16 +233,90 @@ export function SegmentsControle({
     setSegments((prev) => trier(prev.concat(data as BulletinSegment)));
   }
 
+  function lireChargesSaisies():
+    | { ok: true; charges: ChargesAnnoncees | null }
+    | { ok: false; erreur: string } {
+    if (montantSaisi.trim() === "") return { ok: true, charges: null };
+    const montant = parseNombreFr(montantSaisi);
+    const totalTrimestre = rythme === "trimestre" ? parseNombreFr(trimestreSaisi) : null;
+    if (montant == null) {
+      return { ok: false, erreur: "Le montant des charges n'est pas valide." };
+    }
+    if (rythme === "trimestre" && totalTrimestre == null) {
+      return { ok: false, erreur: "Indiquez le montant total du trimestre." };
+    }
+    return {
+      ok: true,
+      charges: {
+        montant,
+        periodicite: rythme,
+        montantTrimestre: totalTrimestre,
+      },
+    };
+  }
+
+  async function enregistrerCharges() {
+    setErreur(null);
+    const lu = lireChargesSaisies();
+    if (!lu.ok) {
+      setErreur(lu.erreur);
+      toastError(lu.erreur);
+      return;
+    }
+    if (!lu.charges) {
+      const msg = "Indiquez le montant des charges à prélever.";
+      setErreur(msg);
+      toastError(msg);
+      return;
+    }
+    setEnregistrementCharges(true);
+    try {
+      const res = await fetch(`/api/bulletins/uploads/${uploadId}/charges`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(lu.charges),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: string; notifie?: boolean } | null;
+      if (!res.ok || !json) {
+        const msg = json?.error ?? "Les charges n'ont pas été enregistrées.";
+        setErreur(msg);
+        toastError(msg);
+        return;
+      }
+      const ok = json.notifie
+        ? "Charges enregistrées. L'employeur a été prévenu."
+        : "Charges enregistrées. L'employeur les verra avec les bulletins.";
+      setMessage(ok);
+      toastSuccess(ok);
+      router.refresh();
+    } catch {
+      const msg = "Les charges n'ont pas été enregistrées.";
+      setErreur(msg);
+      toastError(msg);
+    } finally {
+      setEnregistrementCharges(false);
+    }
+  }
+
   async function publier() {
     setErreur(null);
+    const lu = lireChargesSaisies();
+    if (!lu.ok) {
+      setErreur(lu.erreur);
+      toastError(lu.erreur);
+      return;
+    }
     setPublication(true);
     try {
       const res = await fetch(`/api/bulletins/uploads/${uploadId}/publier`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(lu.charges ? { charges: lu.charges } : {}),
       });
       const json = (await res.json().catch(() => null)) as {
         error?: string;
         publies?: number;
+        enAttenteClient?: boolean;
       } | null;
       if (!res.ok || !json) {
         const msg =
@@ -236,7 +327,9 @@ export function SegmentsControle({
         router.refresh();
         return;
       }
-      const ok = `${json.publies} bulletin(s) envoyé(s) à l'employeur. Les salariés les recevront après sa validation.`;
+      const ok = json.enAttenteClient
+        ? `${json.publies} bulletin(s) envoyé(s) à l'employeur. Les salariés les recevront après sa validation.`
+        : `${json.publies} bulletin(s) envoyé(s) à l'employeur.`;
       setMessage(ok);
       toastSuccess(ok);
       router.refresh();
@@ -498,6 +591,70 @@ export function SegmentsControle({
           ))}
         </tbody>
       </TableWrap>
+
+      {charges && !peutModifier && (
+        <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm max-w-xl">
+          <p className="font-medium mb-1">Charges à prélever</p>
+          <p>{texteChargesPrelevement(charges)}</p>
+        </div>
+      )}
+
+      {peutModifier && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3 max-w-xl">
+          <p className="font-medium">Charges à prélever</p>
+          <p className="text-sm text-amber-950">
+            URSSAF, retraite, prévoyance et mutuelle. Vous pouvez les indiquer
+            maintenant, ou plus tard dans le mois : l&apos;envoi des bulletins
+            n&apos;attend pas ce montant.
+          </p>
+          <label className="block text-sm">
+            Montant qui sera prélevé
+            <input
+              inputMode="decimal"
+              value={montantSaisi}
+              onChange={(e) => setMontantSaisi(e.target.value)}
+              placeholder="0,00"
+              className="mt-1 w-full rounded border border-gray-300 bg-white px-2 py-1.5"
+            />
+          </label>
+          <fieldset className="text-sm space-y-1">
+            <legend className="mb-1">Quand ce montant est prélevé</legend>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="rythme-charges"
+                checked={rythme === "mois"}
+                onChange={() => setRythme("mois")}
+              />
+              Dès ce mois-ci
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="rythme-charges"
+                checked={rythme === "trimestre"}
+                onChange={() => setRythme("trimestre")}
+              />
+              Par trimestre
+            </label>
+          </fieldset>
+          {rythme === "trimestre" && (
+            <label className="block text-sm">
+              Montant total du trimestre
+              <input
+                inputMode="decimal"
+                value={trimestreSaisi}
+                onChange={(e) => setTrimestreSaisi(e.target.value)}
+                placeholder="0,00"
+                className="mt-1 w-full rounded border border-gray-300 bg-white px-2 py-1.5"
+              />
+            </label>
+          )}
+          <Button onClick={enregistrerCharges} disabled={enregistrementCharges || publication}>
+            {enregistrementCharges ? "Enregistrement…" : "Enregistrer les charges"}
+          </Button>
+        </div>
+      )}
 
       {!fige && (
         <div className="flex items-center gap-4">

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { moisDepuisParam, moisLabel } from "@/lib/format";
+import { moisDepuisParam, moisLabel, texteChargesPrelevement } from "@/lib/format";
 import {
   Card,
   CardBody,
@@ -32,6 +32,21 @@ export default async function ClientBulletinsMoisPage({
     .order("nom_fichier");
   const bulletins = (data ?? []) as Bulletin[];
   const enAttente = bulletins.filter((b) => b.diffuse_aux_salaries === false).length;
+  const { data: chargesRow } = await supabase
+    .from("charges_prelevement")
+    .select("montant, periodicite, montant_trimestre")
+    .eq("dossier_id", profile.dossier_id!)
+    .eq("mois", mois)
+    .maybeSingle();
+  const charges =
+    chargesRow && (chargesRow.periodicite === "mois" || chargesRow.periodicite === "trimestre")
+      ? texteChargesPrelevement({
+          montant: Number(chargesRow.montant),
+          periodicite: chargesRow.periodicite,
+          montantTrimestre:
+            chargesRow.montant_trimestre == null ? null : Number(chargesRow.montant_trimestre),
+        })
+      : null;
 
   return (
     <div className="space-y-6">
@@ -47,6 +62,12 @@ export default async function ClientBulletinsMoisPage({
           </Link>
         }
       />
+      {charges && (
+        <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm">
+          <p className="font-medium mb-1">Charges à prélever</p>
+          <p>{charges}</p>
+        </div>
+      )}
       {enAttente > 0 && <ValiderEnvoiSalaries mois={mois} nombre={enAttente} />}
       {bulletins.length === 0 ? (
         <EmptyState message="Aucun bulletin pour ce mois." />

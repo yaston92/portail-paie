@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { salariesAttendus } from "@/lib/campagne";
 import { moisLabel, moisVersParam } from "@/lib/format";
 import { DecoupageEnCours } from "@/components/decoupage-en-cours";
-import { SegmentsControle } from "@/components/segments-controle";
+import { SegmentsControle, type ChargesAnnoncees } from "@/components/segments-controle";
 import { SupprimerDepotBulletin } from "@/components/supprimer-depot-bulletin";
 import { Alert, PageHeader } from "@/components/ui";
 import type { BulletinSegment, BulletinUpload, Dossier } from "@/lib/types";
@@ -41,6 +41,21 @@ export default async function ControleUploadPage({
   if (!dossier) notFound();
   const d = dossier as Dossier;
   const listeSegments = (segments ?? []) as BulletinSegment[];
+  const { data: chargesRow } = await supabase
+    .from("charges_prelevement")
+    .select("montant, periodicite, montant_trimestre")
+    .eq("dossier_id", upload.dossier_id)
+    .eq("mois", upload.mois)
+    .maybeSingle();
+  const charges: ChargesAnnoncees | null =
+    chargesRow && (chargesRow.periodicite === "mois" || chargesRow.periodicite === "trimestre")
+      ? {
+          montant: Number(chargesRow.montant),
+          periodicite: chargesRow.periodicite,
+          montantTrimestre:
+            chargesRow.montant_trimestre == null ? null : Number(chargesRow.montant_trimestre),
+        }
+      : null;
 
   return (
     <div className="space-y-6">
@@ -89,6 +104,7 @@ export default async function ControleUploadPage({
         publie={upload.statut === "publie"}
         peutModifier={peutBulletins}
         nbPages={upload.nb_pages ?? Math.max(1, ...listeSegments.map((s) => s.page_fin))}
+        charges={charges}
       />
       )}
     </div>
