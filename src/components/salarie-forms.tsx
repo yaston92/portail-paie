@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ZoneFichier } from "@/components/zone-fichier";
@@ -192,10 +192,7 @@ export function ModifierSalarieForm({ salarie }: { salarie: {
           <Label>Email</Label>
           <Input name="email" type="email" defaultValue={salarie.email ?? ""} />
         </div>
-        <div>
-          <Label>N° de sécurité sociale (laisser vide pour ne pas changer)</Label>
-          <Input name="nir" inputMode="numeric" placeholder="13 ou 15 chiffres" />
-        </div>
+        <ChampNir salarieId={salarie.id} />
         <div>
           <Label>Date d&apos;entrée</Label>
           <Input
@@ -265,58 +262,98 @@ export function ModifierSalarieForm({ salarie }: { salarie: {
 
 // ---------- Import Excel (cabinet) ----------
 
+type ResultatImport = {
+  mode?: "ajouter" | "ecraser" | "fusion";
+  importes: number;
+  ajoutes?: number;
+  remplaces?: number;
+  ignores?: number;
+  retires?: number;
+  conserves?: number;
+  soldes?: number;
+  nir?: number;
+  erreurs: string[];
+  avertissements?: string[];
+};
+
+function resumeImport(json: ResultatImport): string {
+  const nir = json.nir ? `, ${json.nir} numéro(s) de sécurité sociale` : "";
+  const cp = json.soldes ? `, ${json.soldes} solde(s) de CP` : "";
+  const erreurs = json.erreurs?.length ? ` : ${json.erreurs.length} erreur(s)` : "";
+  if (json.mode === "ajouter") {
+    return `${json.ajoutes ?? json.importes} ajouté(s), ${json.ignores ?? 0} déjà présent(s) laissé(s)${nir}${cp}${erreurs}`;
+  }
+  if (json.mode === "ecraser") {
+    const parts = [
+      `${json.ajoutes ?? 0} ajouté(s)`,
+      `${json.remplaces ?? 0} fiche(s) remplacée(s)`,
+    ];
+    if (json.retires) parts.push(`${json.retires} retiré(s)`);
+    if (json.conserves) parts.push(`${json.conserves} conservé(s), bulletins ou accès`);
+    return `${parts.join(", ")}${nir}${cp}${erreurs}`;
+  }
+  return `${json.importes} salarié(s) importé(s)${nir}${cp}${erreurs}`;
+}
+
 export function ImportExcelForm({ dossierId }: { dossierId: string }) {
   const router = useRouter();
-  const [resultat, setResultat] = useState<{
-    importes: number;
-    soldes?: number;
-    nir?: number;
-    erreurs: string[];
-    avertissements?: string[];
-  } | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [resultat, setResultat] = useState<ResultatImport | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  const [demande, setDemande] = useState(false);
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function ouvrirChoix(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const fichier = new FormData(e.currentTarget).get("fichier");
+    if (!(fichier instanceof File) || fichier.size === 0) {
+      setErreur("Choisissez un fichier Excel.");
+      return;
+    }
+    setErreur(null);
+    setResultat(null);
+    setDemande(true);
+  }
+
+  async function envoyer(mode: "ajouter" | "ecraser") {
+    const formEl = formRef.current;
+    if (!formEl) return;
     setErreur(null);
     setResultat(null);
     setEnvoi(true);
-    const form = new FormData(e.currentTarget);
+    const form = new FormData(formEl);
     form.set("dossier_id", dossierId);
+    form.set("mode", mode);
     const res = await fetch("/api/salaries/import", {
       method: "POST",
       body: form,
     });
     const json = await res.json();
     setEnvoi(false);
+    setDemande(false);
     if (!res.ok) {
       setErreur(json.error ?? "Échec de l'import.");
       toastError(json.error ?? "Échec de l'import.");
       return;
     }
     setResultat(json);
-    toastSuccess(
-      `${json.importes} salarié(s) importé(s)${
-        json.nir ? `, ${json.nir} numéro(s) de sécurité sociale` : ""
-      }${json.soldes ? `, ${json.soldes} solde(s) de CP` : ""}${
-        json.erreurs?.length ? ` : ${json.erreurs.length} erreur(s)` : ""
-      }`
-    );
+    toastSuccess(resumeImport(json));
     router.refresh();
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3">
+    <form ref={formRef} onSubmit={ouvrirChoix} className="space-y-3">
       <p className="text-xs text-gray-500">
         Format .xlsx. Les titres sont reconnus sans tenir compte des majuscules,
         des accents ni de la ponctuation : Matricule, Nom, Prénom, Email, NIR
         (N° SS, NoSécu, numéro de sécurité sociale…), Date d&apos;entrée, Contrat,
         Durée hebdo, Poste, CP N acquis, CP N pris, CP N solde, CP N-1 acquis,
-        CP N-1 pris, CP N-1 solde. Une cellule NIR vide laisse le numéro vide.
+        CP N-1 pris, CP N-1 solde. Une cellule NIR vide laisse le numéro vide,
+        et l&apos;efface seulement si vous choisissez d&apos;écraser.
         Une clé incorrecte est importée avec l&apos;avertissement « NIR à vérifier ».
-        Les formules Excel sont lues par leur résultat. Un salarié déjà présent,
-        même matricule, reçoit son numéro.
+        Les formules Excel sont lues par leur résultat. Au moment d&apos;importer,
+        choisissez d&apos;écraser les salariés déjà présents ou d&apos;ajouter seulement
+        ceux du fichier.
       </p>
       {erreur && <Alert variant="error">{erreur}</Alert>}
       {resultat && (
@@ -327,9 +364,7 @@ export function ImportExcelForm({ dossierId }: { dossierId: string }) {
               : "success"
           }
         >
-          {resultat.importes} salarié(s) importé(s)
-          {resultat.nir ? `, ${resultat.nir} numéro(s) de sécurité sociale` : ""}
-          {resultat.soldes ? `, ${resultat.soldes} solde(s) de CP enregistré(s)` : ""}.
+          {resumeImport(resultat)}.
           {resultat.avertissements && resultat.avertissements.length > 0 && (
             <ul className="list-disc ml-5 mt-1">
               {resultat.avertissements.map((e, i) => (
@@ -347,9 +382,34 @@ export function ImportExcelForm({ dossierId }: { dossierId: string }) {
         </Alert>
       )}
       <ZoneFichier name="fichier" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required />
-      <Button type="submit" variant="secondary" disabled={envoi}>
-        {envoi ? "Import en cours…" : "Importer"}
-      </Button>
+      {demande ? (
+        <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-3">
+          <p className="text-sm text-gray-800">
+            Écraser les salariés déjà présents, ou ajouter seulement ceux du fichier ?
+          </p>
+          <p className="text-xs text-gray-500">
+            Écraser remplace les fiches qui correspondent (même matricule, ou même nom
+            et prénom) et retire les salariés absents du fichier, sauf ceux qui ont des
+            bulletins ou un accès à l&apos;application. Ajouter ne modifie personne :
+            seules les nouvelles lignes sont créées.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="danger" disabled={envoi} onClick={() => envoyer("ecraser")}>
+              {envoi ? "Import en cours…" : "Écraser les précédents"}
+            </Button>
+            <Button type="button" variant="secondary" disabled={envoi} onClick={() => envoyer("ajouter")}>
+              Ajouter ceux du fichier
+            </Button>
+            <Button type="button" variant="ghost" disabled={envoi} onClick={() => setDemande(false)}>
+              Annuler
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button type="submit" variant="secondary" disabled={envoi}>
+          Importer
+        </Button>
+      )}
     </form>
   );
 }
@@ -439,46 +499,47 @@ export function SortieSalarieForm({
   );
 }
 
-// ---------- Consultation du NIR (cabinet, journalisée) ----------
+/** Numéro déjà enregistré, dans le champ de la fiche. Vide à l'envoi : on ne l'efface pas. */
+export function ChampNir({
+  salarieId,
+  lectureSeule = false,
+}: {
+  salarieId: string;
+  lectureSeule?: boolean;
+}) {
+  const [nir, setNir] = useState("");
+  const nirTouche = useRef(false);
 
-export function NirReveal({ salarieId }: { salarieId: string }) {
-  const [nir, setNir] = useState<string | null>(null);
-  const [etat, setEtat] = useState<"idle" | "chargement" | "affiche" | "erreur">(
-    "idle"
-  );
+  useEffect(() => {
+    let ignore = false;
+    nirTouche.current = false;
+    void fetch(`/api/salaries/${salarieId}/nir`)
+      .then(async (res) => {
+        if (!res.ok || ignore || nirTouche.current) return;
+        const json = (await res.json()) as { nir?: string | null };
+        if (!ignore && !nirTouche.current && json.nir) setNir(json.nir);
+      })
+      .catch(() => undefined);
+    return () => {
+      ignore = true;
+    };
+  }, [salarieId]);
 
-  async function reveler() {
-    setEtat("chargement");
-    const res = await fetch(`/api/salaries/${salarieId}/nir`);
-    if (!res.ok) {
-      setEtat("erreur");
-      return;
-    }
-    const json = await res.json();
-    setNir(json.nir);
-    setEtat("affiche");
-  }
-
-  if (etat === "affiche") {
-    return (
-      <span className="font-mono text-sm">
-        {nir ?? "Non renseigné"}
-      </span>
-    );
-  }
   return (
-    <button
-      type="button"
-      onClick={reveler}
-      className="text-sm text-blue-700 hover:underline"
-      disabled={etat === "chargement"}
-    >
-      {etat === "chargement"
-        ? "Chargement…"
-        : etat === "erreur"
-          ? "Erreur : réessayer"
-          : "Afficher (consultation journalisée)"}
-    </button>
+    <div>
+      <Label>N° de sécurité sociale</Label>
+      <Input
+        name={lectureSeule ? undefined : "nir"}
+        inputMode="numeric"
+        placeholder="13 ou 15 chiffres"
+        value={nir}
+        disabled={lectureSeule}
+        onChange={(e) => {
+          nirTouche.current = true;
+          setNir(e.target.value);
+        }}
+      />
+    </div>
   );
 }
 

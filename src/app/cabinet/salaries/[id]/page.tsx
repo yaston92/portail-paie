@@ -8,7 +8,7 @@ import { formatDate } from "@/lib/format";
 import { labelMotifSortie } from "@/lib/sortie";
 import { InviterUtilisateur } from "@/components/inviter-utilisateur";
 import {
-  NirReveal,
+  ChampNir,
   SoldeCpForm,
   SortieSalarieForm,
   ModifierSalarieForm,
@@ -130,16 +130,16 @@ export default async function SalarieDetailPage({
                     : ""}
                 </Badge>
               )}
-              <span className="ml-2">
-                NIR actuel : <NirReveal salarieId={id} />
-              </span>
             </p>
             {peutSalaries ? (
               <ModifierSalarieForm salarie={s} />
             ) : (
-              <p className="text-sm text-gray-500">
-                Consultation seule : la modification de la fiche n&apos;est pas autorisée.
-              </p>
+              <>
+                <p className="text-sm text-gray-500 mb-3">
+                  Consultation seule : la modification de la fiche n&apos;est pas autorisée.
+                </p>
+                <ChampNir salarieId={id} lectureSeule />
+              </>
             )}
           </CardBody>
         </Card>

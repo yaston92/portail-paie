@@ -52,6 +52,7 @@ export default async function CabinetLayout({
 
   if (cabinet && estAdmin) {
     items.push({ href: "/cabinet/equipe", label: "Équipe" });
+    items.push({ href: "/cabinet/annonce", label: "Annonce" });
   }
 
   items.push({ href: "/cabinet/compte", label: "Compte" });

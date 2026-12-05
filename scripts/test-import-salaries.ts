@@ -2,9 +2,17 @@
  * Lecture Excel des salariés : NIR, matricule, formules.
  *   npx tsx scripts/test-import-salaries.ts
  */
+import fs from "fs";
 import ExcelJS from "exceljs";
 import { normaliserNir } from "../src/lib/format";
-import { ligneEntete, lireCellule, lireTitres, nettoyerMatricule } from "../src/lib/import-excel";
+import {
+  colonneNir,
+  ligneEntete,
+  lireCellule,
+  lireTitres,
+  nettoyerMatricule,
+  trouverColonne,
+} from "../src/lib/import-excel";
 
 function assert(cond: unknown, message: string) {
   if (!cond) {
@@ -57,6 +65,38 @@ async function main() {
   assert(lireCellule(feuille.getRow(5).getCell(5)).formuleSansCache, "formule sans cache signalée");
   void vide;
   void sansCache;
+
+  const liste =
+    process.env.LISTE_SALARIES ?? "/Users/yassiryamani/Downloads/LISTE.xlsx";
+  if (fs.existsSync(liste)) {
+    const reel = new ExcelJS.Workbook();
+    await reel.xlsx.readFile(liste);
+    const feuille = reel.worksheets[0];
+    const entete = ligneEntete(feuille);
+    const titres = lireTitres(feuille.getRow(entete), 40);
+    const colNom = trouverColonne(titres, ["nom"], 2)!;
+    const colNir = colonneNir(titres);
+    const avec: string[] = [];
+    const sans: string[] = [];
+    for (let i = entete + 1; i <= feuille.rowCount; i++) {
+      const row = feuille.getRow(i);
+      const nom = lireCellule(row.getCell(colNom)).texte;
+      if (!nom) continue;
+      const nir = colNir ? normaliserNir(lireCellule(row.getCell(colNir)).texte).nir : null;
+      (nir ? avec : sans).push(nom);
+    }
+    const attenduAvec = ["CHARLES", "HAZOUT", "BOUSSANA", "MAYO MAKOMBO", "ABDOU"];
+    const attenduSans = ["ASSANGA", "PORAN", "MD MAHMUD", "KNIS"];
+    assert(avec.length + sans.length === 9, `9 salariés (obtenu : ${avec.length + sans.length})`);
+    assert(
+      attenduAvec.every((n) => avec.includes(n)) && avec.length === 5,
+      `5 NIR lus (obtenu : ${avec.join(", ")})`
+    );
+    assert(
+      attenduSans.every((n) => sans.includes(n)) && sans.length === 4,
+      `4 sans NIR (obtenu : ${sans.join(", ")})`
+    );
+  }
 
   console.log(process.exitCode === 1 ? "\nDes tests ont échoué." : "\nTous les tests passent.");
 }

@@ -61,12 +61,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Classeur vide." }, { status: 400 });
   }
 
+  const modeBrut = String(form.get("mode") ?? "");
+  const mode: "ajouter" | "ecraser" | "fusion" =
+    modeBrut === "ajouter" || modeBrut === "ecraser" ? modeBrut : "fusion";
+
   const admin = createAdminClient();
   let importes = 0;
+  let ajoutes = 0;
+  let remplaces = 0;
+  let ignores = 0;
+  let retires = 0;
+  let conserves = 0;
   let soldes = 0;
   let nirImportes = 0;
   const erreurs: string[] = [];
   const avertissements: string[] = [];
+  const vus = new Set<string>();
 
   const enteteIndex = ligneEntete(feuille);
   const titres = lireTitres(feuille.getRow(enteteIndex), 40);
@@ -197,17 +207,7 @@ export async function POST(request: Request) {
       erreurs.push(`Ligne ${i} : nom ou prénom manquant.`);
       continue;
     }
-    const lectureNir = lireNir(row, i);
-    const nir = lectureNir.nir;
-    if (lectureNir.avertissement) {
-      if (lectureNir.avertissement.includes("à vérifier")) avertissements.push(lectureNir.avertissement);
-      else erreurs.push(lectureNir.avertissement);
-    }
     const matricule = nettoyerMatricule(celluleTexte(row, col.matricule));
-    const dureeLu = col.duree ? lireCellule(row.getCell(col.duree)) : null;
-    if (dureeLu?.formuleSansCache && !dureeLu.texte) {
-      avertissements.push(`Ligne ${i} : durée hebdo, formule sans valeur calculée.`);
-    }
     const deja = matricule
       ? presents.find((s) => s.matricule && memeMatricule(s.matricule, matricule))
       : presents.find(
@@ -215,6 +215,20 @@ export async function POST(request: Request) {
             s.nom.trim().toUpperCase() === nom.toUpperCase() &&
             s.prenom.trim().toLowerCase() === prenom.trim().toLowerCase()
         );
+    if (mode === "ajouter" && deja) {
+      ignores++;
+      continue;
+    }
+    const lectureNir = lireNir(row, i);
+    const nir = lectureNir.nir;
+    if (lectureNir.avertissement) {
+      if (lectureNir.avertissement.includes("à vérifier")) avertissements.push(lectureNir.avertissement);
+      else erreurs.push(lectureNir.avertissement);
+    }
+    const dureeLu = col.duree ? lireCellule(row.getCell(col.duree)) : null;
+    if (dureeLu?.formuleSansCache && !dureeLu.texte) {
+      avertissements.push(`Ligne ${i} : durée hebdo, formule sans valeur calculée.`);
+    }
     const contratBrut = celluleTexte(row, col.contrat)
       .toLowerCase()
       .normalize("NFD")
@@ -226,6 +240,9 @@ export async function POST(request: Request) {
         : null;
     const dureeHebdo = lireNombre(row, col.duree);
     const dateEntree = celluleTexte(row, col.date);
+    const email = celluleTexte(row, col.email) || null;
+    const poste = celluleTexte(row, col.poste) || null;
+    const dateEntreeSql = /^\d{4}-\d{2}-\d{2}$/.test(dateEntree) ? dateEntree : null;
 
     let salarieId = deja?.id ?? null;
     if (!salarieId) {
@@ -236,11 +253,11 @@ export async function POST(request: Request) {
           matricule,
           nom: nom.toUpperCase(),
           prenom,
-          email: celluleTexte(row, col.email) || null,
-          date_entree: /^\d{4}-\d{2}-\d{2}$/.test(dateEntree) ? dateEntree : null,
+          email,
+          date_entree: dateEntreeSql,
           type_contrat: contrat,
           duree_hebdo: dureeHebdo,
-          poste: celluleTexte(row, col.poste) || null,
+          poste,
         })
         .select("id")
         .single();
@@ -249,17 +266,51 @@ export async function POST(request: Request) {
         continue;
       }
       salarieId = salarie.id;
+      ajoutes++;
       presents.push({
         id: salarie.id,
         nom: nom.toUpperCase(),
         prenom,
         matricule,
       });
+    } else if (mode === "ecraser") {
+      vus.add(salarieId);
+      const { error: majError } = await admin
+        .from("salaries")
+        .update({
+          matricule,
+          nom: nom.toUpperCase(),
+          prenom,
+          email,
+          date_entree: dateEntreeSql,
+          type_contrat: contrat,
+          duree_hebdo: dureeHebdo,
+          poste,
+          statut: "actif",
+          date_sortie: null,
+          motif_sortie: null,
+        })
+        .eq("id", salarieId)
+        .eq("dossier_id", dossierId);
+      if (majError) {
+        erreurs.push(`Ligne ${i} (${nom} ${prenom}) : ${majError.message}`);
+        continue;
+      }
+      if (deja) {
+        deja.nom = nom.toUpperCase();
+        deja.prenom = prenom;
+        deja.matricule = matricule;
+      }
+      remplaces++;
+      if (col.nir && !nir) {
+        await admin.from("salaries_sensibles").delete().eq("salarie_id", salarieId);
+      }
     } else if (matricule && (deja?.matricule ?? "").trim() !== matricule) {
       await admin.from("salaries").update({ matricule }).eq("id", salarieId);
       if (deja) deja.matricule = matricule;
     }
     if (!salarieId) continue;
+    vus.add(salarieId);
     if (nir) {
       const { error: nirError } = await admin.from("salaries_sensibles").upsert(
         {
@@ -292,16 +343,89 @@ export async function POST(request: Request) {
     importes++;
   }
 
+  if (mode === "ecraser" && importes === 0) {
+    avertissements.push(
+      "Aucun salarié lu dans le fichier : la liste actuelle n'a pas été modifiée."
+    );
+  } else if (mode === "ecraser") {
+    const idsAbsents = presents.filter((s) => !vus.has(s.id)).map((s) => s.id);
+    if (idsAbsents.length > 0) {
+      const gardes = new Set<string>();
+      const { data: avecBulletins, error: errBulletins } = await admin
+        .from("bulletins")
+        .select("salarie_id")
+        .in("salarie_id", idsAbsents);
+      const { data: avecProfil, error: errProfils } = await admin
+        .from("profiles")
+        .select("salarie_id")
+        .in("salarie_id", idsAbsents);
+      if (errBulletins || errProfils) {
+        avertissements.push(
+          "Les salariés absents du fichier n'ont pas été retirés : vérification des bulletins impossible."
+        );
+      } else {
+        for (const row of avecBulletins ?? []) {
+          if (row.salarie_id) gardes.add(row.salarie_id);
+        }
+        for (const row of avecProfil ?? []) {
+          if (row.salarie_id) gardes.add(row.salarie_id);
+        }
+        const aSupprimer = idsAbsents.filter((id) => !gardes.has(id));
+        conserves = gardes.size;
+        if (aSupprimer.length > 0) {
+          const { error } = await admin
+            .from("salaries")
+            .delete()
+            .in("id", aSupprimer)
+            .eq("dossier_id", dossierId);
+          if (error) {
+            conserves += aSupprimer.length;
+            avertissements.push(
+              "Certains salariés absents du fichier n'ont pas pu être retirés."
+            );
+          } else {
+            retires = aSupprimer.length;
+          }
+        }
+      }
+    }
+  }
+
   await journaliser({
     userId: profile.id,
     action: "import_excel_salaries",
     cibleType: "dossier",
     cibleId: dossierId,
     dossierId,
-    details: { importes, soldes, nir: nirImportes, erreurs: erreurs.length, avertissements: avertissements.length },
+    details: {
+      mode,
+      importes,
+      ajoutes,
+      remplaces,
+      ignores,
+      retires,
+      conserves,
+      soldes,
+      nir: nirImportes,
+      erreurs: erreurs.length,
+      avertissements: avertissements.length,
+    },
   });
 
-  return NextResponse.json({ ok: true, importes, soldes, nir: nirImportes, erreurs, avertissements });
+  return NextResponse.json({
+    ok: true,
+    mode,
+    importes,
+    ajoutes,
+    remplaces,
+    ignores,
+    retires,
+    conserves,
+    soldes,
+    nir: nirImportes,
+    erreurs,
+    avertissements,
+  });
 }
 
 function aDesCp(
