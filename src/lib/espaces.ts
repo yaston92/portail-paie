@@ -23,14 +23,17 @@ export const listerEspaces = cache(async function listerEspaces(
   profile: ProfilMin
 ): Promise<EspaceLien[]> {
   const admin = createAdminClient();
+  const { data: brut } = await admin
+    .from("profiles")
+    .select("id, role, dossier_id, dossier_client_id, salarie_id")
+    .eq("id", profile.id)
+    .maybeSingle();
+  // Le profil reçu est parfois déjà un espace basculé : dossier_id et
+  // salarie_id y sont remplacés. Les accès d'origine restent sur la ligne en base.
+  const origine = brut ?? profile;
   const liens: EspaceLien[] = [];
 
-  const roleCabinet =
-    profile.espace_origine === "directeur" ||
-    profile.espace_origine === "admin_cabinet" ||
-    profile.espace_origine === "collaborateur"
-      ? profile.espace_origine
-      : profile.role;
+  const roleCabinet = origine.role;
   if (
     roleCabinet === "directeur" ||
     roleCabinet === "admin_cabinet" ||
@@ -48,8 +51,8 @@ export const listerEspaces = cache(async function listerEspaces(
   }
 
   const dossierIds = new Set<string>();
-  if (profile.role === "client" && profile.dossier_id) dossierIds.add(profile.dossier_id);
-  if (profile.dossier_client_id) dossierIds.add(profile.dossier_client_id);
+  if (origine.role === "client" && origine.dossier_id) dossierIds.add(origine.dossier_id);
+  if (origine.dossier_client_id) dossierIds.add(origine.dossier_client_id);
 
   const { data: extras, error } = await admin
     .from("profil_espaces")
@@ -63,7 +66,7 @@ export const listerEspaces = cache(async function listerEspaces(
     if (e.dossier_id) dossierIds.add(e.dossier_id as string);
     if (e.kind === "salarie" && e.salarie_id) salarieIds.push(e.salarie_id as string);
   }
-  if (profile.role === "salarie" && profile.salarie_id) salarieIds.push(profile.salarie_id);
+  if (origine.role === "salarie" && origine.salarie_id) salarieIds.push(origine.salarie_id);
 
   const [{ data: dossiers }, { data: salaries }] = await Promise.all([
     dossierIds.size
@@ -91,8 +94,8 @@ export const listerEspaces = cache(async function listerEspaces(
     });
   }
 
-  if (profile.role === "client" && profile.dossier_id) ajouterClient(profile.dossier_id);
-  if (profile.dossier_client_id) ajouterClient(profile.dossier_client_id);
+  if (origine.role === "client" && origine.dossier_id) ajouterClient(origine.dossier_id);
+  if (origine.dossier_client_id) ajouterClient(origine.dossier_client_id);
 
   const salariesVus = new Set<string>();
   function ajouterSalarie(salarieId: string, dossierId: string, nom: string) {
@@ -107,13 +110,13 @@ export const listerEspaces = cache(async function listerEspaces(
     });
   }
 
-  if (profile.role === "salarie" && profile.salarie_id && profile.dossier_id) {
-    const s = (salaries ?? []).find((x) => x.id === profile.salarie_id);
+  if (origine.role === "salarie" && origine.salarie_id && origine.dossier_id) {
+    const s = (salaries ?? []).find((x) => x.id === origine.salarie_id);
     const nom = s ? `${s.prenom} ${s.nom}`.trim() : "Salarié";
-    const societe = nomDossier.get(profile.dossier_id);
+    const societe = nomDossier.get(origine.dossier_id);
     ajouterSalarie(
-      profile.salarie_id,
-      profile.dossier_id,
+      origine.salarie_id,
+      origine.dossier_id,
       societe ? `${nom} (${societe})` : nom
     );
   }

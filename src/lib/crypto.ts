@@ -6,6 +6,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from "crypto";
  * Format stocké : base64(iv) . base64(tag) . base64(ciphertext)
  */
 
+const TAG_LENGTH = 16;
+
 function getKey(): Buffer {
   const hex = process.env.NIR_ENCRYPTION_KEY;
   if (!hex || hex.length !== 64) {
@@ -18,7 +20,9 @@ function getKey(): Buffer {
 
 export function chiffrer(clair: string): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", getKey(), iv);
+  const cipher = createCipheriv("aes-256-gcm", getKey(), iv, {
+    authTagLength: TAG_LENGTH,
+  });
   const enc = Buffer.concat([cipher.update(clair, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `${iv.toString("base64")}.${tag.toString("base64")}.${enc.toString("base64")}`;
@@ -29,7 +33,8 @@ export function dechiffrer(stocke: string): string {
   const decipher = createDecipheriv(
     "aes-256-gcm",
     getKey(),
-    Buffer.from(ivB64, "base64")
+    Buffer.from(ivB64, "base64"),
+    { authTagLength: TAG_LENGTH }
   );
   decipher.setAuthTag(Buffer.from(tagB64, "base64"));
   return Buffer.concat([
