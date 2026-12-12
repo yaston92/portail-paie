@@ -95,15 +95,21 @@ export function estPdfValide(contenu: Buffer): boolean {
   return normaliserPdf(contenu).subarray(0, 5).toString("latin1") === "%PDF-";
 }
 
-function standardFontsUrl(): string {
+function urlPdfjs(relatif: string): string {
   // process.cwd() est fiable dans les routes API Next (import.meta.url peut être bundlé).
-  const fontsDir = path.join(
-    process.cwd(),
-    "node_modules",
-    "pdfjs-dist",
-    "standard_fonts"
-  );
-  return pathToFileURL(fontsDir + path.sep).href;
+  return pathToFileURL(path.join(process.cwd(), "node_modules", "pdfjs-dist", relatif)).href;
+}
+
+function standardFontsUrl(): string {
+  return urlPdfjs("standard_fonts" + path.sep);
+}
+
+/** Le faux worker de pdfjs importe `./pdf.worker.mjs`. Ce fichier n'est pas
+ *  embarqué tout seul sur Vercel : on pointe un chemin absolu, listé dans le tracing. */
+async function lecteurPdf() {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = urlPdfjs("legacy/build/pdf.worker.mjs");
+  return pdfjs;
 }
 
 /**
@@ -213,7 +219,7 @@ async function lireTexteSelectionnable(pdf: Buffer): Promise<string[]> {
 
   let derniereErreur: unknown;
   for (const options of essais) {
-    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const pdfjs = await lecteurPdf();
     const loadingTask = pdfjs.getDocument({
       data: octetsPdf(pdf),
       ...options,
@@ -319,7 +325,7 @@ export async function lirePagesPositionnees(pdf: Buffer): Promise<PagePositionne
   ];
 
   for (const options of essais) {
-    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const pdfjs = await lecteurPdf();
     const loadingTask = pdfjs.getDocument({
       data: octetsPdf(pdf),
       ...options,

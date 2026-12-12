@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { envoyerEmail, gabaritEmail } from "@/lib/email";
+import { echapperHtml, envoyerEmail, gabaritEmail } from "@/lib/email";
 import { envoyerPushWeb } from "@/lib/push-web";
 
 interface NotifyParams {
@@ -188,12 +188,20 @@ export async function notifier({
       console.error("[notif] aucun email:", titre);
       return;
     }
-    const ok = await envoyerEmail({
-      to: destinataires,
-      subject: titre,
-      html: gabaritEmail(titre, corps, lien, libelleLien),
-    });
-    if (!ok) console.error("[notif] email refusé:", titre);
+    const html = gabaritEmail(
+      echapperHtml(titre),
+      echapperHtml(corps).replace(/\n/g, "<br/>"),
+      lien,
+      libelleLien
+    );
+    for (const dest of destinataires) {
+      const ok = await envoyerEmail({
+        to: [dest],
+        subject: titre,
+        html,
+      });
+      if (!ok) console.error("[notif] email refusé:", titre);
+    }
   }
 }
 

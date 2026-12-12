@@ -4,7 +4,7 @@ import { getApiCabinetProfile, cabinetPeutAccederDossier } from "@/lib/auth";
 import { getCabinetActif, peutAdminCabinet } from "@/lib/cabinet";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { journaliser } from "@/lib/audit";
-import { boutonEmail, envoyerEmail, gabaritEmail } from "@/lib/email";
+import { boutonEmail, echapperHtml, envoyerEmail, gabaritEmail } from "@/lib/email";
 import { hrefEmail } from "@/lib/lien-activation";
 import { creerLien48h, MENTION_LIEN_48H } from "@/lib/lien-duree";
 import { inviterOuReinviterClient } from "@/lib/acces-client";
@@ -62,7 +62,7 @@ async function envoyerInvitationCabinet(opts: {
       : "Invitation : ETIK Paie",
     html: gabaritEmail(
       opts.reinvitation ? "Réactivez votre compte" : "Bienvenue sur ETIK Paie",
-      `Bonjour ${opts.prenom || opts.nom},<br/><br/>` +
+      `Bonjour ${echapperHtml(opts.prenom || opts.nom)},<br/><br/>` +
         (opts.reinvitation
           ? `Voici un nouveau lien pour définir votre mot de passe et accéder à votre espace ${roleLabel}.`
           : `Vous êtes invité(e) en tant que <strong>${roleLabel}</strong>. Cliquez ci-dessous pour créer votre mot de passe.`) +
@@ -264,6 +264,30 @@ export async function POST(request: Request) {
         );
       }
 
+      let userId =
+        (linkData as { user?: { id?: string } }).user?.id ||
+        (linkData as { properties?: { user_id?: string } }).properties?.user_id;
+      if (!userId) {
+        const { data: cree } = await admin
+          .from("profiles")
+          .select("id")
+          .ilike("email", email)
+          .maybeSingle();
+        userId = cree?.id;
+      }
+      if (!userId) {
+        return NextResponse.json(
+          { error: "Invitation créée sans rattachement au cabinet. Réessayez." },
+          { status: 500 }
+        );
+      }
+
+      await admin
+        .from("profiles")
+        .update({ role: roleProfil, nom, prenom })
+        .eq("id", userId);
+      await assurerMembreCabinet(userId, cabinetId, roleMembre);
+
       const lien = creerLien48h(appUrl, { email, type: "invite" });
       await envoyerInvitationCabinet({
         email,
@@ -274,18 +298,6 @@ export async function POST(request: Request) {
         appUrl,
         reinvitation: false,
       });
-
-      const userId =
-        (linkData as { user?: { id?: string } }).user?.id ||
-        (linkData as { properties?: { user_id?: string } }).properties?.user_id;
-
-      if (userId) {
-        await admin
-          .from("profiles")
-          .update({ role: roleProfil, nom, prenom })
-          .eq("id", userId);
-        await assurerMembreCabinet(userId, cabinetId, roleMembre);
-      }
 
       await journaliser({
         userId: profile.id,

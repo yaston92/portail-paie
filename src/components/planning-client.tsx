@@ -1,18 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Card, CardBody, EmptyState } from "@/components/ui";
 import { DatePickerField } from "@/components/date-picker-field";
 import { aujourdhuiParis } from "@/lib/demandes-conge";
 import { formatHeures } from "@/lib/format";
 import { toastError } from "@/lib/toast";
-import type { PlanningLigne } from "@/lib/planning";
+import type { PlanningJour, PlanningLigne } from "@/lib/planning";
 
-type PlanningResponse = {
-  jour: string;
-  totaux: { presents: number; absents: number; repos: number; total: number };
-  lignes: PlanningLigne[];
-};
+type PlanningResponse = PlanningJour;
 
 function debutMois(ymd: string): Date {
   const [y, m] = ymd.split("-").map(Number);
@@ -36,10 +32,11 @@ function badgePour(ligne: PlanningLigne) {
 }
 
 /** Planning de présence quotidien (client). */
-export function PlanningClient() {
-  const [jour, setJour] = useState(aujourdhuiParis);
-  const [data, setData] = useState<PlanningResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+export function PlanningClient({ initial }: { initial?: PlanningResponse | null }) {
+  const [jour, setJour] = useState(initial?.jour ?? aujourdhuiParis);
+  const [data, setData] = useState<PlanningResponse | null>(initial ?? null);
+  const [loading, setLoading] = useState(false);
+  const jourDejaLa = useRef(initial?.jour ?? null);
 
   const charger = useCallback(async (j: string) => {
     setLoading(true);
@@ -62,6 +59,10 @@ export function PlanningClient() {
   }, []);
 
   useEffect(() => {
+    if (jourDejaLa.current === jour) {
+      jourDejaLa.current = null;
+      return;
+    }
     void charger(jour);
   }, [jour, charger]);
 

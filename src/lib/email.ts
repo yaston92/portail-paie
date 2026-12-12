@@ -12,6 +12,15 @@ interface EmailParams {
   replyTo?: { email: string; name?: string };
 }
 
+/** Texte saisi par un utilisateur, sûr à placer dans le HTML d'un email. */
+export function echapperHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function htmlVersTexte(html: string): string {
   return html
     .replace(/<br\s*\/?>/gi, "\n")

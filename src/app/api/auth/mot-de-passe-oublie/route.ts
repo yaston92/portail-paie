@@ -50,6 +50,12 @@ export async function POST(request: Request) {
     /\/$/,
     ""
   );
+  if (appUrl.includes("localhost")) {
+    return NextResponse.json(
+      { error: "URL d'activation incorrecte. Vérifiez NEXT_PUBLIC_APP_URL." },
+      { status: 500 }
+    );
+  }
 
   // Réponse uniforme (ne pas révéler si le compte existe)
   const ok = () =>

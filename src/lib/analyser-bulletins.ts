@@ -66,14 +66,7 @@ export async function analyserBulletinDepose(opts: {
   }));
   let bulletins: Awaited<ReturnType<typeof lireEtAffecterBulletins>> = [];
   try {
-    let delai: ReturnType<typeof setTimeout> | undefined;
-    bulletins = await Promise.race([
-      lireEtAffecterBulletins(contenu, pourApparier, dossier?.siret ?? null),
-      new Promise<typeof bulletins>((resolve) => {
-        delai = setTimeout(() => resolve([]), 20000);
-      }),
-    ]);
-    if (delai) clearTimeout(delai);
+    bulletins = await lireEtAffecterBulletins(contenu, pourApparier, dossier?.siret ?? null);
   } catch (e) {
     console.error("[bulletins/upload] lecture PDF impossible:", e);
   }

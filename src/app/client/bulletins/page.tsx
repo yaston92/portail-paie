@@ -8,6 +8,7 @@ import {
   EmptyState,
   PageHeader,
 } from "@/components/ui";
+import { ValiderEnvoiSalaries } from "@/components/valider-envoi-salaries";
 import type { Bulletin } from "@/lib/types";
 
 export default async function ClientBulletinsPage() {
@@ -19,19 +20,31 @@ export default async function ClientBulletinsPage() {
     .select("mois")
     .eq("dossier_id", profile.dossier_id!)
     .order("mois", { ascending: false });
+  const { data: enAttenteData } = await supabase
+    .from("bulletins")
+    .select("mois")
+    .eq("dossier_id", profile.dossier_id!)
+    .eq("diffuse_aux_salaries", false);
 
   const counts = new Map<string, number>();
-  for (const b of (data ?? []) as Pick<Bulletin, "id" | "mois">[]) {
+  for (const b of (data ?? []) as Pick<Bulletin, "mois">[]) {
     counts.set(b.mois, (counts.get(b.mois) ?? 0) + 1);
   }
   const moisListe = [...counts.entries()];
+  const aValider = new Map<string, number>();
+  for (const b of (enAttenteData ?? []) as Pick<Bulletin, "mois">[]) {
+    aValider.set(b.mois, (aValider.get(b.mois) ?? 0) + 1);
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
         titre="Bulletins de paie"
-        sousTitre="Choisissez un mois pour consulter et télécharger les bulletins."
+        sousTitre="Choisissez un mois pour consulter les bulletins. Ceux en attente partent aux salariés seulement après votre validation."
       />
+      {[...aValider.entries()].map(([mois, nb]) => (
+        <ValiderEnvoiSalaries key={mois} mois={mois} nombre={nb} />
+      ))}
       {moisListe.length === 0 ? (
         <EmptyState message="Aucun bulletin publié pour le moment." />
       ) : (

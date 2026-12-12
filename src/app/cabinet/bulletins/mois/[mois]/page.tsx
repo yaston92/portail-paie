@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireRole } from "@/lib/auth";
-import { getCabinetActif } from "@/lib/cabinet";
+import { chargerAvecCabinet } from "@/lib/cabinet";
 import { aLeDroit } from "@/lib/droits";
 import { createClient } from "@/lib/supabase/server";
 import { SupprimerDepotBulletin } from "@/components/supprimer-depot-bulletin";
@@ -35,26 +35,27 @@ export default async function CabinetBulletinsMoisPage({
   if (!mois) notFound();
 
   const sp = await searchParams;
-  const cabinet = await getCabinetActif();
-  if (!cabinet) redirect("/cabinet/cabinets");
+  const { cabinet, data } = await chargerAvecCabinet(async (cabinetId) => {
+    const supabase = await createClient();
+    const [{ data: dossiers }, { data: uploads }] = await Promise.all([
+      supabase
+        .from("dossiers")
+        .select("id, sigle, raison_sociale")
+        .eq("archive", false)
+        .eq("cabinet_id", cabinetId)
+        .order("sigle"),
+      supabase
+        .from("bulletin_uploads")
+        .select("*, dossiers!inner(cabinet_id)")
+        .eq("mois", mois)
+        .eq("dossiers.cabinet_id", cabinetId)
+        .order("created_at", { ascending: false }),
+    ]);
+    return { dossiers, uploads };
+  });
+  if (!cabinet || !data) redirect("/cabinet/cabinets");
   const peutBulletins = aLeDroit(profile, cabinet, "bulletins");
-
-  const supabase = await createClient();
-
-  const [{ data: dossiers }, { data: uploads }] = await Promise.all([
-    supabase
-      .from("dossiers")
-      .select("id, sigle, raison_sociale")
-      .eq("archive", false)
-      .eq("cabinet_id", cabinet.id)
-      .order("sigle"),
-    supabase
-      .from("bulletin_uploads")
-      .select("*, dossiers!inner(cabinet_id)")
-      .eq("mois", mois)
-      .eq("dossiers.cabinet_id", cabinet.id)
-      .order("created_at", { ascending: false }),
-  ]);
+  const { dossiers, uploads } = data;
 
   const listeDossiers = (dossiers ?? []) as Pick<
     Dossier,

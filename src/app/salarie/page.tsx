@@ -14,8 +14,14 @@ export default async function SalarieAccueilPage() {
   const profile = await requireRole(["salarie"]);
   const supabase = await createClient();
 
-  const [{ data: salarie }, { data: dernierBulletin }, { data: demandesRaw }, { data: arretsRaw }, { data: cp }] =
-    await Promise.all([
+  const [
+    { data: salarie },
+    { data: dernierBulletin },
+    { data: demandesRaw },
+    { data: arretsRaw },
+    { data: cp },
+    { data: documentsRaw },
+  ] = await Promise.all([
       supabase
         .from("salaries")
         .select("id, poste, opposition_bulletin")
@@ -45,15 +51,14 @@ export default async function SalarieAccueilPage() {
         .select("*")
         .eq("salarie_id", profile.salarie_id!)
         .maybeSingle(),
+      profile.salarie_id
+        ? createAdminClient()
+            .from("salarie_documents")
+            .select("id, salarie_id, dossier_id, type_document, nom_fichier, chemin, sensible, created_at")
+            .eq("salarie_id", profile.salarie_id)
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [] as SalarieDocument[] }),
     ]);
-
-  const { data: documentsRaw } = profile.salarie_id
-    ? await createAdminClient()
-        .from("salarie_documents")
-        .select("id, salarie_id, dossier_id, type_document, nom_fichier, chemin, sensible, created_at")
-        .eq("salarie_id", profile.salarie_id)
-        .order("created_at", { ascending: false })
-    : { data: [] };
   const documents = (documentsRaw ?? []) as SalarieDocument[];
 
   const s = salarie as Salarie | null;

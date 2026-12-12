@@ -11,9 +11,43 @@ function expire(origin: string) {
   return NextResponse.redirect(new URL("/auth/lien-expire", origin));
 }
 
+/** Un compte invité ou pas encore confirmé refuse le lien de récupération. Le clic prouve la boîte mail. */
+async function confirmerAdresse(
+  admin: ReturnType<typeof createAdminClient>,
+  email: string
+) {
+  const { data: profil } = await admin
+    .from("profiles")
+    .select("id")
+    .ilike("email", email)
+    .maybeSingle();
+  if (!profil?.id) return;
+  await admin.auth.admin.updateUserById(profil.id, { email_confirm: true });
+  await admin.from("profiles").update({ email_confirme: true }).eq("id", profil.id);
+}
+
+async function jetonFrais(
+  admin: ReturnType<typeof createAdminClient>,
+  email: string,
+  type: "recovery" | "magiclink"
+): Promise<{ hashed: string; type: "recovery" | "magiclink" } | null> {
+  const essai = async (voulu: "recovery" | "magiclink") => {
+    const { data, error } = await admin.auth.admin.generateLink({ type: voulu, email });
+    const hashed = jeton(data);
+    if (error || !hashed) return null;
+    return { hashed, type: voulu };
+  };
+  const direct = await essai(type);
+  if (direct) return direct;
+  await confirmerAdresse(admin, email);
+  const apres = await essai(type);
+  if (apres) return apres;
+  return essai(type === "recovery" ? "magiclink" : "recovery");
+}
+
 function pageOuvrirApplication(appUrl: string, webUrl: string) {
-  const app = appUrl.replace(/"/g, "");
-  const web = webUrl.replace(/"/g, "");
+  const app = appUrl.replace(/"/g, "").replace(/&/g, "&amp;");
+  const web = webUrl.replace(/"/g, "").replace(/&/g, "&amp;");
   const html = `<!doctype html>
 <html lang="fr">
 <head>
@@ -93,20 +127,16 @@ export async function GET(request: Request) {
       return NextResponse.redirect(dest);
     }
 
-    const typeGen = lu.type === "magiclink" ? "magiclink" : "recovery";
-    const { data, error } = await admin.auth.admin.generateLink({
-      type: typeGen,
-      email: lu.email,
-    });
-    const hashed = jeton(data);
-    if (error || !hashed) return expire(url.origin);
+    const voulu = lu.type === "magiclink" ? "magiclink" : "recovery";
+    const frais = await jetonFrais(admin, lu.email, voulu);
+    if (!frais) return expire(url.origin);
 
-    const chemin = typeGen === "magiclink" ? "/auth/callback" : "/definir-mot-de-passe";
+    const chemin = frais.type === "magiclink" ? "/auth/callback" : "/definir-mot-de-passe";
     const dest = new URL(chemin, url.origin);
-    dest.searchParams.set("token_hash", hashed);
-    dest.searchParams.set("type", typeGen);
+    dest.searchParams.set("token_hash", frais.hashed);
+    dest.searchParams.set("type", frais.type);
     if (lu.dest && /^(etikpaie|exp|exps):\/\//i.test(lu.dest)) {
-      return redirigerApp(lu.dest, hashed, typeGen, dest.toString());
+      return redirigerApp(lu.dest, frais.hashed, frais.type, dest.toString());
     }
     return NextResponse.redirect(dest);
   } catch {

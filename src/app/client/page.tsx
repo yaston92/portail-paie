@@ -10,7 +10,13 @@ export default async function ClientAccueilPage() {
   const profile = await requireRole(["client"]);
   const supabase = await createClient();
 
-  const [{ data: dossier }, { data: campagnes }, { data: salaries }, { count: embauchesEnCours }] =
+  const [
+    { data: dossier },
+    { data: campagnes },
+    { data: salaries },
+    { count: embauchesEnCours },
+    { data: bulletinsAValider },
+  ] =
     await Promise.all([
       supabase
         .from("dossiers")
@@ -32,7 +38,15 @@ export default async function ClientAccueilPage() {
         .select("id", { count: "exact", head: true })
         .eq("dossier_id", profile.dossier_id!)
         .in("statut", ["envoye", "retourne"]),
+      supabase
+        .from("bulletins")
+        .select("mois")
+        .eq("dossier_id", profile.dossier_id!)
+        .eq("diffuse_aux_salaries", false),
     ]);
+  const moisAValider = [
+    ...new Set(((bulletinsAValider ?? []) as { mois: string }[]).map((b) => b.mois)),
+  ];
 
   const d = dossier as Pick<Dossier, "id" | "raison_sociale" | "sigle">;
   const actifs = ((salaries ?? []) as Pick<
@@ -49,6 +63,22 @@ export default async function ClientAccueilPage() {
         titre={`Bonjour, ${d.raison_sociale}`}
         sousTitre="Votre espace d'échanges avec le cabinet"
       />
+
+      {moisAValider.length > 0 && (
+        <Card className="border-amber-300 bg-amber-50">
+          <CardBody className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-semibold">Bulletins à valider</p>
+              <p className="text-sm text-gray-600">
+                {moisAValider.map((mois) => moisLabel(mois)).join(", ")}. Les
+                salariés ne les voient pas tant que vous n&apos;avez pas validé
+                l&apos;envoi.
+              </p>
+            </div>
+            <ButtonLink href="/client/bulletins">Valider l&apos;envoi</ButtonLink>
+          </CardBody>
+        </Card>
+      )}
 
       {campagneEnCours && (
         <Card className="border-blue-300 bg-blue-50/50">

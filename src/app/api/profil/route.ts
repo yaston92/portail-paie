@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getApiProfile } from "@/lib/auth";
 import { journaliser } from "@/lib/audit";
 import {
+  echapperHtml,
   envoyerEmail,
   gabaritEmail,
   boutonEmail,
@@ -83,6 +84,12 @@ export async function PATCH(request: Request) {
     /\/$/,
     ""
   );
+  if (emailChange && appUrl.includes("localhost")) {
+    return NextResponse.json(
+      { error: "URL d'activation incorrecte. Vérifiez NEXT_PUBLIC_APP_URL." },
+      { status: 500 }
+    );
+  }
 
   if (emailChange) {
     const admin = createAdminClient();
@@ -148,9 +155,9 @@ export async function PATCH(request: Request) {
 
     const prenomAffiche = (prenom || profile.prenom || "").trim();
     const corps =
-      `Bonjour${prenomAffiche ? ` ${prenomAffiche}` : ""},` +
-      `<br/><br/>Vous avez demandé à utiliser <strong>${email}</strong> comme nouvelle adresse de connexion sur ETIK Paie.` +
-      `<br/><br/>Cliquez sur le bouton ci-dessous pour activer cette adresse. ${MENTION_LIEN_48H} Tant que vous n'avez pas confirmé, votre adresse actuelle (<strong>${profile.email}</strong>) reste active.` +
+      `Bonjour${prenomAffiche ? ` ${echapperHtml(prenomAffiche)}` : ""},` +
+      `<br/><br/>Vous avez demandé à utiliser <strong>${echapperHtml(email)}</strong> comme nouvelle adresse de connexion sur ETIK Paie.` +
+      `<br/><br/>Cliquez sur le bouton ci-dessous pour activer cette adresse. ${MENTION_LIEN_48H} Tant que vous n'avez pas confirmé, votre adresse actuelle (<strong>${echapperHtml(profile.email)}</strong>) reste active.` +
       boutonEmail(lienPrincipal, "Activer mon nouvel email") +
       (lienApp
         ? `<p style="font-size:13px;margin-top:16px">Si l’app ne s’ouvre pas, utilisez ce lien dans le navigateur :<br/><a href="${hrefEmail(lienWeb)}">${hrefEmail(lienWeb)}</a></p>`

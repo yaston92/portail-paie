@@ -6,7 +6,7 @@ import { aLeDroit } from "@/lib/droits";
 import { createClient } from "@/lib/supabase/server";
 import { etatCampagne, formaterDetailJoursAbsences, saisieComplete, totauxAbsences } from "@/lib/campagne";
 import { chargerNotes } from "@/lib/notes";
-import { formatDate, formatDateTime, formatMontant, formaterHeuresMinutes, moisLabel } from "@/lib/format";
+import { formatDate, formatDateTime, formatMontant, formaterHeuresCentiemes, moisLabel } from "@/lib/format";
 import {
   RelancerCampagne,
   RouvrirCampagne,
@@ -190,7 +190,7 @@ export default async function CabinetCampagneDetailPage({
                           <span className="text-xs">
                             {campagne.statut !== "cloturee_identique" &&
                             saisie?.heures_supp
-                              ? `HS : ${formaterHeuresMinutes(Number(saisie.heures_supp))}. `
+                              ? `HS : ${formaterHeuresCentiemes(Number(saisie.heures_supp))}. `
                               : ""}
                             {[...totaux.entries()]
                               .map(

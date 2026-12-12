@@ -24,12 +24,23 @@ export default async function EquipePage() {
   }
 
   const supabase = await createClient();
-  let membresQuery = await supabase
-    .from("cabinet_membres")
-    .select(
-      "role_membre, droits, profile:profiles (id, nom, prenom, email, role, created_at)"
-    )
-    .eq("cabinet_id", cabinet.id);
+  const [membresPremier, { data: dossiers }, { data: liens }] = await Promise.all([
+    supabase
+      .from("cabinet_membres")
+      .select(
+        "role_membre, droits, profile:profiles (id, nom, prenom, email, role, created_at)"
+      )
+      .eq("cabinet_id", cabinet.id),
+    supabase
+      .from("dossiers")
+      .select("id, collaborateur_id")
+      .eq("cabinet_id", cabinet.id),
+    supabase
+      .from("dossier_collaborateurs")
+      .select("dossier_id, profile_id, dossiers!inner(cabinet_id)")
+      .eq("dossiers.cabinet_id", cabinet.id),
+  ]);
+  let membresQuery = membresPremier;
   if (membresQuery.error) {
     const sansDroits = await supabase
       .from("cabinet_membres")
@@ -40,16 +51,6 @@ export default async function EquipePage() {
     membresQuery = sansDroits as typeof membresQuery;
   }
   const membresRows = membresQuery.data;
-  const [{ data: dossiers }, { data: liens }] = await Promise.all([
-      supabase
-        .from("dossiers")
-        .select("id, collaborateur_id")
-        .eq("cabinet_id", cabinet.id),
-      supabase
-        .from("dossier_collaborateurs")
-        .select("dossier_id, profile_id, dossiers!inner(cabinet_id)")
-        .eq("dossiers.cabinet_id", cabinet.id),
-    ]);
   const dossiersParCollab = new Map<string, Set<string>>();
   function ajouter(profileId: string | null, dossierId: string) {
     if (!profileId) return;

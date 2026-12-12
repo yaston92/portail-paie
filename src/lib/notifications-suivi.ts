@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isCabinetRole, type Profile, type UserRole } from "@/lib/types";
 
@@ -45,7 +46,9 @@ function colonneAbsente(message: string | undefined, colonne: string): boolean {
   return Boolean(message && message.includes(colonne));
 }
 
-async function portee(profile: Profile): Promise<{ direction: boolean; userIds: string[] }> {
+const portee = cache(async function portee(
+  profile: Profile
+): Promise<{ direction: boolean; userIds: string[] }> {
   if (!isCabinetRole(profile.role)) {
     return { direction: false, userIds: [profile.id] };
   }
@@ -70,7 +73,7 @@ async function portee(profile: Profile): Promise<{ direction: boolean; userIds: 
   const ids = new Set<string>([profile.id]);
   for (const m of membres ?? []) ids.add(m.profile_id as string);
   return { direction: true, userIds: [...ids] };
-}
+});
 
 async function audienceCabinet(userId: string): Promise<string[]> {
   const admin = createAdminClient();
@@ -214,13 +217,56 @@ export async function listerNotifications(
 
 /** Nombre de tâches encore à traiter, une seule fois par alerte partagée. */
 export async function compterNotificationsATraiter(profile: Profile): Promise<number> {
-  const { direction, userIds } = await portee(profile);
-  const lignes = (await lignesBrutes(
-    userIds,
-    "pas-encore",
-    limiteClient(profile.role)
-  )) as LigneNommee[];
-  return regrouper(lignes, profile, direction).length;
+  const { userIds } = await portee(profile);
+  const admin = createAdminClient();
+  const limite = limiteClient(profile.role);
+
+  if (userIds.length === 1) {
+    let compte = admin
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userIds[0])
+      .eq("traite", false);
+    if (limite) compte = compte.gte("created_at", limite);
+    const { count } = await compte;
+    return count ?? 0;
+  }
+
+  let requete = admin
+    .from("notifications")
+    .select("groupe_id, titre, corps, lien, created_at")
+    .in("user_id", userIds)
+    .eq("traite", false)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (limite) requete = requete.gte("created_at", limite);
+  let { data, error } = await requete;
+  if (colonneAbsente(error?.message, "groupe_id")) {
+    let secours = admin
+      .from("notifications")
+      .select("titre, corps, lien, created_at")
+      .in("user_id", userIds)
+      .eq("traite", false)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (limite) secours = secours.gte("created_at", limite);
+    const retry = await secours;
+    data = (retry.data ?? []).map((row) => ({ ...row, groupe_id: null }));
+    error = retry.error;
+  }
+  if (error || !data?.length) return 0;
+  const cles = new Set(
+    data.map((row) =>
+      cleGroupe({
+        groupe_id: (row.groupe_id as string | null) ?? null,
+        titre: row.titre as string,
+        corps: (row.corps as string | null) ?? null,
+        lien: (row.lien as string | null) ?? null,
+        created_at: row.created_at as string,
+      })
+    )
+  );
+  return cles.size;
 }
 
 /** Pose le même statut sur toutes les copies cabinet de la même alerte. */

@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { boutonEmail, envoyerEmail, gabaritEmail } from "@/lib/email";
+import { boutonEmail, echapperHtml, envoyerEmail, gabaritEmail } from "@/lib/email";
 import { hrefEmail } from "@/lib/lien-activation";
 import { ajouterEspaceClient } from "@/lib/espaces";
 import { journaliser } from "@/lib/audit";
@@ -69,9 +69,10 @@ export async function getAccesClientDossier(dossierId: string): Promise<AccesCli
 }
 
 function messageBienvenueClient(nom: string, renouvellement: boolean): string {
+  const dossier = `<strong>${echapperHtml(nom)}</strong>`;
   const intro = renouvellement
-    ? `Votre cabinet a défini un nouveau mot de passe provisoire pour le dossier <strong>${nom}</strong>.`
-    : `Votre cabinet a ouvert votre accès au dossier <strong>${nom}</strong>.`;
+    ? `Votre cabinet a défini un nouveau mot de passe provisoire pour le dossier ${dossier}.`
+    : `Votre cabinet a ouvert votre accès au dossier ${dossier}.`;
   return (
     `${intro}<br/><br/>` +
     `Connectez-vous avec votre adresse email et le mot de passe communiqué par téléphone ou de vive voix. ` +
@@ -152,7 +153,7 @@ export async function inviterOuReinviterClient(opts: {
         subject: "Votre espace client ETIK Paie",
         html: gabaritEmail(
           "Espace client ajouté",
-          `Bonjour,<br/><br/>Le dossier <strong>${nom}</strong> est maintenant ouvert sur votre compte ETIK Paie. ` +
+          `Bonjour,<br/><br/>Le dossier <strong>${echapperHtml(nom)}</strong> est maintenant ouvert sur votre compte ETIK Paie. ` +
             `Connectez-vous avec votre mot de passe habituel, puis choisissez l'espace client. ` +
             `Le mot de passe saisi par le cabinet n'a pas remplacé le vôtre.` +
             boutonsAcces(appUrl)
@@ -172,8 +173,9 @@ export async function inviterOuReinviterClient(opts: {
         userId: deja.id,
         emailEnvoye: envoyeLie,
         compteLie: true,
-        message:
-          "Cet email a déjà un compte. L'espace client a été ajouté : la personne se connecte avec son mot de passe habituel, puis choisit l'espace client.",
+        message: envoyeLie
+          ? "Cet email a déjà un compte. L'espace client a été ajouté : la personne se connecte avec son mot de passe habituel, puis choisit l'espace client."
+          : "L'espace client a été ajouté, mais l'email n'est pas parti. La personne se connecte avec son mot de passe habituel.",
       };
     }
   }
@@ -236,5 +238,13 @@ export async function inviterOuReinviterClient(opts: {
     details: { email, mode, via: "mot_de_passe_provisoire", emailEnvoye: envoye },
   });
 
-  return { ok: true, mode, userId, emailEnvoye: envoye };
+  return {
+    ok: true,
+    mode,
+    userId,
+    emailEnvoye: envoye,
+    message: envoye
+      ? undefined
+      : "Le compte est prêt, mais l'email n'est pas parti. Communiquez le mot de passe vous-même.",
+  };
 }

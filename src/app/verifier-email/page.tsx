@@ -11,7 +11,14 @@ export default function VerifierEmailPage() {
             Un lien a été envoyé à votre adresse. Ouvrez-le pour activer le cabinet.
             Tant que ce n&apos;est pas fait, la connexion reste bloquée.
           </p>
-          <Link href="/login" className="text-sm text-blue-700 hover:underline">
+          <p className="text-sm text-gray-600">
+            Si le message n&apos;arrive pas, utilisez « Mot de passe oublié » avec la
+            même adresse : un nouveau lien est envoyé.
+          </p>
+          <Link href="/mot-de-passe-oublie" className="text-sm text-blue-700 hover:underline">
+            Recevoir un nouveau lien
+          </Link>
+          <Link href="/login" className="block text-sm text-blue-700 hover:underline">
             Retour à la connexion
           </Link>
         </CardBody>

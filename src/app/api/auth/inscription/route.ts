@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { boutonEmail, envoyerEmail, gabaritEmail } from "@/lib/email";
+import { boutonEmail, echapperHtml, envoyerEmail, gabaritEmail } from "@/lib/email";
 import { hrefEmail } from "@/lib/lien-activation";
 import { creerLien48h, MENTION_LIEN_48H } from "@/lib/lien-duree";
 import { ipClient, tropSouvent } from "@/lib/limite";
@@ -56,6 +56,12 @@ export async function POST(request: Request) {
     /\/$/,
     ""
   );
+  if (appUrl.includes("localhost")) {
+    return NextResponse.json(
+      { error: "URL d'activation incorrecte. Vérifiez NEXT_PUBLIC_APP_URL." },
+      { status: 500 }
+    );
+  }
   const { data, error } = await admin.auth.admin.generateLink({
     type: "signup",
     email: emailNorm,
@@ -128,16 +134,25 @@ export async function POST(request: Request) {
 
   const lien = creerLien48h(appUrl, { email: emailNorm, type: "signup" });
   const prenomNom = `${prenomTrim} ${nomTrim}`.trim();
-  await envoyerEmail({
+  const envoye = await envoyerEmail({
     to: [{ email: emailNorm, name: prenomNom }],
     subject: "Confirmez votre compte ETIK Paie",
     html: gabaritEmail(
       "Confirmez votre adresse",
-      `Bonjour ${prenomTrim || "Madame, Monsieur"},<br/><br/>` +
-        `Pour ouvrir le cabinet « ${cabinetNom} », confirmez votre adresse email. ${MENTION_LIEN_48H}<br/><br/>` +
+      `Bonjour ${echapperHtml(prenomTrim || "Madame, Monsieur")},<br/><br/>` +
+        `Pour ouvrir le cabinet « ${echapperHtml(cabinetNom)} », confirmez votre adresse email. ${MENTION_LIEN_48H}<br/><br/>` +
         boutonEmail(lien, "Confirmer mon compte")
     ),
   });
+  if (!envoye) {
+    return NextResponse.json(
+      {
+        error:
+          "Le compte est créé, mais l'email de confirmation n'est pas parti. Utilisez « Mot de passe oublié » avec cette adresse pour recevoir un nouveau lien.",
+      },
+      { status: 503 }
+    );
+  }
 
   return NextResponse.json({
     ok: true,

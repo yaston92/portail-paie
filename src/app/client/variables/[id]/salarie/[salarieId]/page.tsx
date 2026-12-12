@@ -2,9 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { salariesAttendus } from "@/lib/campagne";
 import { chargerNotes } from "@/lib/notes";
-import { formatDate, moisLabel } from "@/lib/format";
+import { comparerSalaries, estPresentSurMois, formatDate, moisLabel } from "@/lib/format";
 import { reporterArretsSurSaisie } from "@/lib/arrets-vers-saisie";
 import { labelMotifSortie } from "@/lib/sortie";
 import { SaisieSalarie } from "@/components/saisie-salarie";
@@ -25,8 +24,12 @@ export default async function SaisieSalariePage({
   const { depart } = await searchParams;
   const supabase = await createClient();
 
-  const [{ data: campagneData }, { data: salarieData }, { data: saisieExistante }] =
-    await Promise.all([
+  const [
+    { data: campagneData },
+    { data: salarieData },
+    { data: saisieExistante },
+    { data: voisinsData },
+  ] = await Promise.all([
       supabase
         .from("campagnes")
         .select("*")
@@ -45,12 +48,19 @@ export default async function SaisieSalariePage({
         .eq("campagne_id", id)
         .eq("salarie_id", salarieId)
         .maybeSingle(),
+      supabase
+        .from("salaries")
+        .select("id, nom, prenom, matricule, date_entree, date_sortie")
+        .eq("dossier_id", profile.dossier_id!),
     ]);
   if (!campagneData || !salarieData) notFound();
   const campagne = campagneData as Campagne;
   const salarie = salarieData as Salarie;
   const verrouillee = campagne.statut !== "ouverte";
-  const attendus = await salariesAttendus(supabase, profile.dossier_id!, campagne.mois);
+  const ordreIds = ((voisinsData ?? []) as Salarie[])
+    .filter((s) => estPresentSurMois(s, campagne.mois))
+    .sort(comparerSalaries)
+    .map((s) => s.id);
 
   // Saisie : créée si absente (possible uniquement campagne ouverte)
   let saisie = saisieExistante;
@@ -69,18 +79,20 @@ export default async function SaisieSalariePage({
   if (!saisie) notFound();
   const s = saisie as SaisieVariables;
   const heuresParJour = salarie.duree_hebdo ? Number(salarie.duree_hebdo) / 5 : 7;
-  if (!verrouillee) {
-    await reporterArretsSurSaisie({
-      saisieId: s.id,
-      dossierId: profile.dossier_id!,
-      salarieId,
-      mois: campagne.mois,
-      heuresParJour,
-    });
-  }
-
-  const [{ data: absences }, notesSalarie] = await Promise.all([
-    supabase.from("absences").select("*").eq("saisie_id", s.id),
+  const [absences, notesSalarie] = await Promise.all([
+    verrouillee
+      ? supabase
+          .from("absences")
+          .select("*")
+          .eq("saisie_id", s.id)
+          .then(({ data }) => (data ?? []) as Absence[])
+      : reporterArretsSurSaisie({
+          saisieId: s.id,
+          dossierId: profile.dossier_id!,
+          salarieId,
+          mois: campagne.mois,
+          heuresParJour,
+        }),
     chargerNotes(supabase, {
       dossierId: profile.dossier_id!,
       campagneId: id,
@@ -142,11 +154,11 @@ export default async function SaisieSalariePage({
         <CardBody>
           <SaisieSalarie
             saisie={s}
-            absences={(absences ?? []) as Absence[]}
+            absences={absences}
             mois={campagne.mois}
             heuresParJour={heuresParJour}
             campagneId={id}
-            ordreIds={attendus.map((x) => x.id)}
+            ordreIds={ordreIds}
             departId={depart ?? null}
             disabled={verrouillee}
           />

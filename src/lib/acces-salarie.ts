@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { boutonEmail, envoyerEmail, gabaritEmail } from "@/lib/email";
+import { boutonEmail, echapperHtml, envoyerEmail, gabaritEmail } from "@/lib/email";
 import { hrefEmail } from "@/lib/lien-activation";
 import { creerLien48h, MENTION_LIEN_48H } from "@/lib/lien-duree";
 import { ajouterEspaceSalarie } from "@/lib/espaces";
@@ -174,8 +174,8 @@ export async function inviterOuReinviterSalarie(opts: {
       subject: "Un espace salarié a été ajouté : ETIK Paie",
       html: gabaritEmail(
         "Espace salarié ajouté",
-        `Bonjour ${prenom || ""},<br/><br/>` +
-          `Votre compte peut maintenant ouvrir l'espace salarié de <strong>${prenom} ${nom}</strong>. ` +
+        `Bonjour ${echapperHtml(prenom || "")},<br/><br/>` +
+          `Votre compte peut maintenant ouvrir l'espace salarié de <strong>${echapperHtml(`${prenom} ${nom}`.trim())}</strong>. ` +
           `Connectez-vous avec votre mot de passe habituel, puis choisissez cet espace.` +
           boutonEmail(`${appUrl}/login`, "Ouvrir dans le navigateur") +
           boutonEmail(`${appUrl}/ouvrir?vers=login`, "Ouvrir l'application")
@@ -189,6 +189,11 @@ export async function inviterOuReinviterSalarie(opts: {
       dossierId: opts.dossierId,
       details: { email, mode: "espace_ajoute", emailEnvoye: envoye },
     });
+    if (!envoye) {
+      throw new Error(
+        "L'espace a été ajouté, mais l'email n'est pas parti. Vérifiez BREVO_API_KEY / EMAIL_FROM."
+      );
+    }
     return { ok: true, mode: "reinvitation", userId: deja.id };
   }
 
@@ -321,7 +326,7 @@ async function envoyerLienActivation(opts: {
     subject: "Activez votre espace salarié : ETIK Paie",
     html: gabaritEmail(
       "Activez votre compte",
-      `Bonjour ${opts.prenom || opts.nom},<br/><br/>Voici un lien pour définir votre mot de passe et accéder à votre espace salarié (bulletins, soldes…).` +
+      `Bonjour ${echapperHtml(opts.prenom || opts.nom)},<br/><br/>Voici un lien pour définir votre mot de passe et accéder à votre espace salarié (bulletins, soldes…).` +
         `<br/><br/>${MENTION_LIEN_48H}` +
         boutonEmail(opts.lien, "Définir mon mot de passe") +
         `<p style="font-size:12px;color:#666;word-break:break-all;margin-top:16px">${hrefEmail(opts.lien)}</p>`
@@ -443,9 +448,9 @@ export async function demanderChangementEmailSalarie(opts: {
     subject: "Confirmez votre nouvel email : ETIK Paie",
     html: gabaritEmail(
       "Activer votre nouvel email",
-      `Bonjour${prenom ? ` ${prenom}` : ""},` +
-        `<br/><br/>Votre employeur a demandé à utiliser <strong>${nouvelEmail}</strong> comme nouvelle adresse de connexion sur ETIK Paie.` +
-        `<br/><br/>Cliquez sur le bouton ci-dessous pour activer cette adresse. ${MENTION_LIEN_48H} Tant que vous n'avez pas confirmé, votre adresse actuelle (<strong>${emailActuel}</strong>) reste active.` +
+      `Bonjour${prenom ? ` ${echapperHtml(prenom)}` : ""},` +
+        `<br/><br/>Votre employeur a demandé à utiliser <strong>${echapperHtml(nouvelEmail)}</strong> comme nouvelle adresse de connexion sur ETIK Paie.` +
+        `<br/><br/>Cliquez sur le bouton ci-dessous pour activer cette adresse. ${MENTION_LIEN_48H} Tant que vous n'avez pas confirmé, votre adresse actuelle (<strong>${echapperHtml(emailActuel)}</strong>) reste active.` +
         boutonEmail(lien, "Activer mon nouvel email") +
         `<p style="font-size:12px;color:#666;margin-top:12px">Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.</p>`
     ),

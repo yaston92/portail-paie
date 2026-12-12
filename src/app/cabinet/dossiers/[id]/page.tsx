@@ -39,17 +39,18 @@ export default async function DossierDetailPage({
   const supabase = await createClient();
   const mois = moisCourant();
 
-  const [cabinet, [
+  const cabinetPromis = getCabinetActif();
+  const [
+    cabinet,
     { data: dossier },
     { data: salaries },
     accesClient,
     { data: campagneMois },
-    { data: membresRows },
+    membresRows,
     { data: liensCollab },
     { data: attestations },
-  ]] = await Promise.all([
-    getCabinetActif(),
-    Promise.all([
+  ] = await Promise.all([
+    cabinetPromis,
     supabase.from("dossiers").select("*").eq("id", id).maybeSingle(),
     supabase
       .from("salaries")
@@ -63,9 +64,14 @@ export default async function DossierDetailPage({
       .eq("dossier_id", id)
       .eq("mois", mois)
       .maybeSingle(),
-    supabase
-      .from("cabinet_membres")
-      .select("cabinet_id, profile:profiles (id, nom, prenom)"),
+    cabinetPromis.then(async (actif) => {
+      if (!actif) return [];
+      const { data } = await supabase
+        .from("cabinet_membres")
+        .select("cabinet_id, profile:profiles (id, nom, prenom)")
+        .eq("cabinet_id", actif.id);
+      return data ?? [];
+    }),
     supabase
       .from("dossier_collaborateurs")
       .select("profile_id")
@@ -75,7 +81,6 @@ export default async function DossierDetailPage({
       .select("id, dossier_id, type, nom_fichier, created_at")
       .eq("dossier_id", id)
       .order("created_at", { ascending: false }),
-    ]),
   ]);
   const peutSalaries = aLeDroit(profile, cabinet, "salaries");
   const peutVariables = aLeDroit(profile, cabinet, "variables");

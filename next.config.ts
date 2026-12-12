@@ -61,6 +61,8 @@ const nextConfig: NextConfig = {
     "/api/bulletins/**/*": [
       "./node_modules/@napi-rs/canvas/geometry.js",
       "./node_modules/@napi-rs/canvas-linux-x64-gnu/**/*",
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./node_modules/pdfjs-dist/standard_fonts/**/*",
       "./node_modules/tesseract.js/**/*",
       "./node_modules/tesseract.js-core/**/*",
       "./assets/tessdata/**/*",
@@ -68,6 +70,8 @@ const nextConfig: NextConfig = {
     "/api/salarie/solde": [
       "./node_modules/@napi-rs/canvas/geometry.js",
       "./node_modules/@napi-rs/canvas-linux-x64-gnu/**/*",
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      "./node_modules/pdfjs-dist/standard_fonts/**/*",
       "./node_modules/tesseract.js/**/*",
       "./node_modules/tesseract.js-core/**/*",
       "./assets/tessdata/**/*",

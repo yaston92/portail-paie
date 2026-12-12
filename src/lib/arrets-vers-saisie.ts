@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { Absence } from "@/lib/types";
 
 function jourSuivant(iso: string): string {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
@@ -15,7 +16,7 @@ export async function reporterArretsSurSaisie(opts: {
   salarieId: string;
   mois: string;
   heuresParJour: number;
-}): Promise<void> {
+}): Promise<Absence[]> {
   const admin = createAdminClient();
   const ym = opts.mois.slice(0, 7);
   const [annee, moisNum] = ym.split("-").map(Number);
@@ -28,9 +29,10 @@ export async function reporterArretsSurSaisie(opts: {
       .eq("salarie_id", opts.salarieId)
       .lte("date_debut", finMois)
       .gte("date_fin", debutMois),
-    admin.from("absences").select("jour").eq("saisie_id", opts.saisieId),
+    admin.from("absences").select("*").eq("saisie_id", opts.saisieId),
   ]);
-  const pris = new Set((deja ?? []).map((a) => String(a.jour).slice(0, 10)));
+  const dejaLignes = (deja ?? []) as Absence[];
+  const pris = new Set(dejaLignes.map((a) => String(a.jour).slice(0, 10)));
   const lignes: {
     saisie_id: string;
     dossier_id: string;
@@ -57,7 +59,7 @@ export async function reporterArretsSurSaisie(opts: {
       cur = jourSuivant(cur);
     }
   }
-  if (lignes.length > 0) {
-    await admin.from("absences").insert(lignes);
-  }
+  if (lignes.length === 0) return dejaLignes;
+  const { data: inserees } = await admin.from("absences").insert(lignes).select("*");
+  return [...dejaLignes, ...((inserees ?? []) as Absence[])];
 }
